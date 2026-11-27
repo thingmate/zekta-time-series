@@ -29,7 +29,6 @@ export interface OpenZektaTimeSeriesOptions
 }
 
 interface ZektaTimeSeriesOptions {
-  readonly dirPath: PathInput;
   readonly valueByteLength: number;
   readonly bucketTimeRange: number;
   readonly bucketsPath: Path;
@@ -72,7 +71,7 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
         );
       }
     } catch (error: unknown) {
-      if ((error as any).code === 'ENOENT' && create) {
+      if ((error as { code?: string }).code === 'ENOENT' && create) {
         if (valueByteLength === undefined) {
           throw new Error('Missing valueByteLength, while trying to create a new time series.');
         }
@@ -108,7 +107,7 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
         })
         .sort(ZektaTimeBucket.sortFnc);
     } catch (error: unknown) {
-      if ((error as any).code === 'ENOENT') {
+      if ((error as { code?: string }).code === 'ENOENT') {
         buckets = [];
       } else {
         throw error;
@@ -117,7 +116,6 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
 
     return new ZektaTimeSeries({
       ...config,
-      dirPath,
       bucketsPath,
       buckets,
     });
@@ -128,7 +126,7 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
   readonly #bucketTimeRange: number;
   readonly #buckets: ZektaTimeBucket[]; // sorted list of buckets
 
-  #queue: Promise<any>;
+  #queue: Promise<unknown>;
 
   private constructor({
     bucketsPath,
@@ -147,7 +145,9 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
   }
 
   #run<GReturn>(task: () => PromiseLike<GReturn> | GReturn): Promise<GReturn> {
-    return (this.#queue = this.#queue.then(task, task));
+    const queuedTask: Promise<GReturn> = this.#queue.then(task, task);
+    this.#queue = queuedTask;
+    return queuedTask;
   }
 
   /**
@@ -332,18 +332,7 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
 
 /* FUNCTIONS */
 
-// async function concurrently<GArguments extends unknown[]>(
-//   promiseFactories: Iterable<(...args: GArguments) => PromiseLike<any> | any>,
-//   ...args: GArguments
-// ): Promise<void> {
-//   return concurrentPromises(
-//     Array.from(promiseFactories, (factory: (...args: GArguments) => PromiseLike<any> | any) => {
-//       return Promise.try(factory, ...args);
-//     }),
-//   );
-// }
-
-async function concurrentPromises(promises: Iterable<PromiseLike<any>>): Promise<void> {
+async function concurrentPromises(promises: Iterable<PromiseLike<unknown>>): Promise<void> {
   handlePromiseAllSettledResult(await Promise.allSettled(promises));
 }
 
