@@ -284,31 +284,24 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
     };
   }
 
-  #push(time: number, value: Uint8Array): number {
-    console.assert(this.isTimeInRange(time));
-    console.assert(this.#data !== undefined);
-
-    const insertByteOffset: number = this.#getInsertionByteOffset(time);
-
-    this.#data!.resize(this.#data!.length + this.#entryByteLength); // [f64, f64]
-    this.#data!.bytes.copyWithin(
-      insertByteOffset + this.#entryByteLength,
-      insertByteOffset,
-      this.#data!.length,
-    );
-    this.#writeTime(insertByteOffset, time);
-    this.#writeValue(insertByteOffset, value);
-
-    return insertByteOffset;
-  }
-
   /* OPERATIONS */
 
   override push(time: number, value: Uint8Array): Promise<void> {
     return this.#runDataOperation(async (requireFlush: RequireFlush): Promise<void> => {
       this.throwIfTimeOutOfRange(time);
       this.#throwIfValueLengthIsInvalid(value);
-      this.#push(time, value);
+
+      const insertByteOffset: number = this.#getInsertionByteOffset(time);
+
+      this.#data!.resize(this.#data!.length + this.#entryByteLength); // [f64, f64]
+      this.#data!.bytes.copyWithin(
+        insertByteOffset + this.#entryByteLength,
+        insertByteOffset,
+        this.#data!.length,
+      );
+      this.#writeTime(insertByteOffset, time);
+      this.#writeValue(insertByteOffset, value);
+
       requireFlush();
     });
   }
@@ -330,9 +323,85 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
         this.#throwIfValueLengthIsInvalid(value);
       }
 
+      /* merge the sorted entries in a single pass: existing entries are
+      displaced at most once via block copies and inserted entries are written
+      once (O(n + k)) instead of one tail shift per entry (O(k · n)) */
+      const oldByteLength: number = this.#data!.length;
+      const insertedByteLength: number = sortedEntries.length * this.#entryByteLength;
+
+      /* byte offset (in the old layout) where each inserted entry lands: the
+      existing entries with a time <= the inserted time stay before it (existing
+      entries win on equal times) */
+      const insertByteOffsets: number[] = new Array(sortedEntries.length);
+
+      const oldEntryCount: number = oldByteLength / this.#entryByteLength;
+
+      if (
+        oldEntryCount === 0 ||
+        sortedEntries[0].time >= this.#readTime(oldByteLength - this.#entryByteLength) /* lastTime */
+      ) {
+        /* fast path: every inserted entry lands after all the existing ones */
+        insertByteOffsets.fill(oldByteLength);
+      } else {
+        /* the insert positions are monotonically increasing: they are located by
+        galloping forward from the previous one (logarithmic when insertions are
+        far apart, near-constant when they are adjacent) */
+        let oldCursor: number = 0;
+        for (let i: number = 0; i < sortedEntries.length; i += 1) {
+          const { time } = sortedEntries[i];
+
+          /* gallop forward until an existing entry with a greater time is found */
+          let probeStep: number = 1;
+          let probeIndex: number = oldCursor;
+          while (
+            probeIndex < oldEntryCount &&
+            this.#readTime(probeIndex * this.#entryByteLength) <= time
+          ) {
+            probeIndex += probeStep;
+            probeStep *= 2;
+          }
+
+          /* the insert position lies between the last two probes: refine it with
+          a binary search */
+          let low: number = Math.max(oldCursor, probeIndex - (probeStep >> 1));
+          let high: number = Math.min(probeIndex, oldEntryCount);
+          while (low < high) {
+            const mid: number = (low + high) >>> 1;
+            if (this.#readTime(mid * this.#entryByteLength) <= time) {
+              low = mid + 1;
+            } else {
+              high = mid;
+            }
+          }
+
+          oldCursor = low;
+          insertByteOffsets[i] = low * this.#entryByteLength;
+        }
+      }
+
+      this.#data!.resize(oldByteLength + insertedByteLength);
+
+      /* move the existing segments located between consecutive insert positions,
+      from the last one to the first one: segment i (the existing entries between
+      the insert positions i-1 and i) is shifted by i entries */
+      let segmentEnd: number = oldByteLength;
+      for (let i: number = sortedEntries.length; i >= 1; i -= 1) {
+        const segmentStart: number = insertByteOffsets[i - 1];
+        if (segmentEnd > segmentStart) {
+          this.#data!.bytes.copyWithin(
+            segmentStart + i * this.#entryByteLength,
+            segmentStart,
+            segmentEnd,
+          );
+        }
+        segmentEnd = segmentStart;
+      }
+
       for (let i: number = 0; i < sortedEntries.length; i += 1) {
         const { time, value } = sortedEntries[i];
-        this.#push(time, value);
+        const entryByteOffset: number = insertByteOffsets[i] + i * this.#entryByteLength;
+        this.#writeTime(entryByteOffset, time);
+        this.#writeValue(entryByteOffset, value);
       }
 
       requireFlush();

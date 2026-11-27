@@ -224,6 +224,77 @@ describe('ZektaTimeBucket', () => {
     }
   });
 
+  it('should place inserted entries after existing entries with an equal time', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-bucket-'));
+    try {
+      const bucket: ZektaTimeBucket = new ZektaTimeBucket({
+        bucketsPath: directory,
+        from: 0,
+        to: 100,
+        valueByteLength: 4,
+      });
+
+      await bucket.insert([
+        { time: 10, value: new Uint8Array([1, 0, 0, 0]) },
+        { time: 20, value: new Uint8Array([2, 0, 0, 0]) },
+        { time: 30, value: new Uint8Array([3, 0, 0, 0]) },
+      ]);
+      await bucket.insert([
+        { time: 15, value: new Uint8Array([4, 0, 0, 0]) },
+        { time: 20, value: new Uint8Array([5, 0, 0, 0]) },
+      ]);
+
+      await expect(bucket.select()).resolves.toEqual([
+        { time: 10, value: new Uint8Array([1, 0, 0, 0]) },
+        { time: 15, value: new Uint8Array([4, 0, 0, 0]) },
+        { time: 20, value: new Uint8Array([2, 0, 0, 0]) },
+        { time: 20, value: new Uint8Array([5, 0, 0, 0]) },
+        { time: 30, value: new Uint8Array([3, 0, 0, 0]) },
+      ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('should keep entries sorted and stable when inserting random batches', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-bucket-'));
+    try {
+      const bucket: ZektaTimeBucket = new ZektaTimeBucket({
+        bucketsPath: directory,
+        from: 0,
+        to: 100,
+        valueByteLength: 4,
+      });
+
+      const reference: TimeSeriesEntry<Uint8Array>[] = [];
+      let counter: number = 0;
+      for (let batch: number = 0; batch < 20; batch += 1) {
+        const entries: TimeSeriesEntry<Uint8Array>[] = Array.from(
+          { length: 50 },
+          (): TimeSeriesEntry<Uint8Array> => {
+            const id: number = counter;
+            counter += 1;
+            return {
+              time: Math.floor(Math.random() * 100),
+              value: new Uint8Array([(id >> 8) & 255, id & 255, 0, 0]),
+            };
+          },
+        );
+        await bucket.insert(entries);
+        reference.push(...entries);
+      }
+
+      /* stable sort: entries with an equal time keep their insertion order */
+      const expected: readonly TimeSeriesEntry<Uint8Array>[] = [...reference].sort(
+        (a: TimeSeriesEntry<Uint8Array>, b: TimeSeriesEntry<Uint8Array>): number => a.time - b.time,
+      );
+
+      await expect(bucket.select()).resolves.toEqual(expected);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it(
     'should not keep the node process alive after an explicit unload flush',
     { timeout: 12000 },
