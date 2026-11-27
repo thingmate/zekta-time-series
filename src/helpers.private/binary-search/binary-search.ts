@@ -29,8 +29,7 @@ export function binarySearch(length: number, compare: (index: number) => number)
     const result: number = compare(mid);
 
     if (result === 0) {
-      low = mid;
-      break;
+      return mid;
     } else if (result < 0) {
       low = mid + 1;
     } else {
