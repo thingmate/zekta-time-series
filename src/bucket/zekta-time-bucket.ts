@@ -305,10 +305,15 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
 
       entries.sort(sortTimeSeriesEntries);
 
+      /* validate everything first: a failing insert must not leave any trace */
       for (let i: number = 0; i < entries.length; i += 1) {
         const { time, value } = entries[i];
         this.throwIfTimeOutOfRange(time);
         this.#throwIfValueLengthIsInvalid(value);
+      }
+
+      for (let i: number = 0; i < entries.length; i += 1) {
+        const { time, value } = entries[i];
         this.#push(time, value);
       }
 

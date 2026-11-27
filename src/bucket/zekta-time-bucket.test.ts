@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { TimeSeriesEntry } from '@thingmate/time-series';
 import { ZektaTimeBucket } from './zekta-time-bucket.ts';
 
 describe('ZektaTimeBucket', () => {
@@ -34,6 +35,34 @@ describe('ZektaTimeBucket', () => {
       } finally {
         process.off('uncaughtException', onUncaughtException);
       }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('should not partially insert entries when one of them is invalid', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-bucket-'));
+    try {
+      const bucket: ZektaTimeBucket = new ZektaTimeBucket({
+        bucketsPath: directory,
+        from: 0,
+        to: 100,
+        valueByteLength: 4,
+      });
+
+      const entries: TimeSeriesEntry<Uint8Array>[] = [
+        { time: 10, value: new Uint8Array([1, 0, 0, 0]) },
+        { time: 200, value: new Uint8Array([2, 0, 0, 0]) } /* time out-of-range */,
+      ];
+
+      await expect(bucket.insert(entries)).rejects.toThrow();
+
+      /* The failed insert must be a no-op: nothing in memory... */
+      await expect(bucket.select()).resolves.toEqual([]);
+
+      /* ...and nothing persisted, even after flush + unload + reload. */
+      await bucket.flush({ unload: true });
+      await expect(bucket.select()).resolves.toEqual([]);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
