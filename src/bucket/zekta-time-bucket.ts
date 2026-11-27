@@ -433,3 +433,7 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
 /* INTERNAL */
 
 const timeByteLength: number = 8; // float64
+
+function reportError(error: unknown): void {
+  (globalThis.reportError ?? console.error)(error);
+}
