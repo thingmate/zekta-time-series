@@ -151,7 +151,7 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
    * Returns the start time (`from`) of the bucket that contains the given time.
    */
   #getBucketStartTime(time: number): number {
-    return Math.floor(time / this.#bucketTimeRange);
+    return Math.floor(time / this.#bucketTimeRange) * this.#bucketTimeRange;
   }
 
   /**
