@@ -297,23 +297,25 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
     });
   }
 
-  override insert(entries: TimeSeriesEntry<Uint8Array>[]): Promise<void> {
+  override insert(entries: readonly TimeSeriesEntry<Uint8Array>[]): Promise<void> {
     return this.#runDataOperation((requireFlush: RequireFlush): void => {
       if (entries.length === 0) {
         return;
       }
 
-      entries.sort(sortTimeSeriesEntries);
+      const sortedEntries: readonly TimeSeriesEntry<Uint8Array>[] = entries.toSorted(
+        sortTimeSeriesEntries,
+      );
 
       /* validate everything first: a failing insert must not leave any trace */
-      for (let i: number = 0; i < entries.length; i += 1) {
-        const { time, value } = entries[i];
+      for (let i: number = 0; i < sortedEntries.length; i += 1) {
+        const { time, value } = sortedEntries[i];
         this.throwIfTimeOutOfRange(time);
         this.#throwIfValueLengthIsInvalid(value);
       }
 
-      for (let i: number = 0; i < entries.length; i += 1) {
-        const { time, value } = entries[i];
+      for (let i: number = 0; i < sortedEntries.length; i += 1) {
+        const { time, value } = sortedEntries[i];
         this.#push(time, value);
       }
 

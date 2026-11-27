@@ -67,4 +67,29 @@ describe('ZektaTimeBucket', () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  it('should not mutate the entries array passed by the caller', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-bucket-'));
+    try {
+      const bucket: ZektaTimeBucket = new ZektaTimeBucket({
+        bucketsPath: directory,
+        from: 0,
+        to: 100,
+        valueByteLength: 4,
+      });
+
+      const entries: TimeSeriesEntry<Uint8Array>[] = [
+        { time: 30, value: new Uint8Array([3, 0, 0, 0]) },
+        { time: 10, value: new Uint8Array([1, 0, 0, 0]) },
+        { time: 20, value: new Uint8Array([2, 0, 0, 0]) },
+      ];
+      const snapshot: readonly unknown[] = [...entries];
+
+      await bucket.insert(entries);
+
+      expect(entries).toEqual(snapshot);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });
