@@ -1,9 +1,21 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { TimeSeriesEntry } from '@thingmate/time-series';
 import { ZektaTimeBucket } from './zekta-time-bucket.ts';
+
+const execFileAsync: (
+  file: string,
+  args: readonly string[],
+  options: { timeout: number },
+) => Promise<void> = promisify(execFile) as unknown as (
+  file: string,
+  args: readonly string[],
+  options: { timeout: number },
+) => Promise<void>;
 
 /* pass-through mock of node:fs/promises, so individual tests can fault-inject
 on writeFile (e.g. simulate a crash in the middle of a flush) */
@@ -211,4 +223,45 @@ describe('ZektaTimeBucket', () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  it(
+    'should not keep the node process alive after an explicit unload flush',
+    { timeout: 12000 },
+    async (): Promise<void> => {
+    const bucketModuleUrl: string = new URL('./zekta-time-bucket.ts', import.meta.url).href;
+    const childCode: string = `
+      const { ZektaTimeBucket } = await import(${JSON.stringify(bucketModuleUrl)});
+      const { mkdtemp, rm } = await import('node:fs/promises');
+      const { tmpdir } = await import('node:os');
+      const { join } = await import('node:path');
+      globalThis.reportError ??= console.error;
+      const directory = await mkdtemp(join(tmpdir(), 'zekta-exit-'));
+      try {
+        const bucket = new ZektaTimeBucket({
+          bucketsPath: directory,
+          from: 0,
+          to: 100,
+          valueByteLength: 4,
+        });
+        await bucket.push(1, new Uint8Array([1, 0, 0, 0]));
+        await bucket.flush({ unload: true });
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+      /* the script ends here: an explicit unload flush is the "done" signal,
+      the auto timers must not keep the event loop alive afterwards */
+    `;
+
+    const start: number = Date.now();
+    await execFileAsync(
+      process.execPath,
+      ['--experimental-strip-types', '--input-type=module', '-e', childCode],
+      { timeout: 15000 },
+    );
+    const duration: number = Date.now() - start;
+
+    /* without unref the child stays alive until the auto-unload timer (~5s) */
+    expect(duration).toBeLessThan(2000);
+    },
+  );
 });

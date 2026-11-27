@@ -152,6 +152,13 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
     }, ZektaTimeBucket.#autoFlushTime);
   }
 
+  #stopAutoFlushTimer(): void {
+    if (this.#autoFlushTimer !== undefined) {
+      clearTimeout(this.#autoFlushTimer);
+      this.#autoFlushTimer = undefined;
+    }
+  }
+
   #startAutoUnloadTimer(): void {
     this.#stopAutoUnloadTimer();
     this.#autoUnloadTimer = setTimeout((): void => {
@@ -461,7 +468,15 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
         this.#flushRequired = false;
       }
 
+      /* a completed flush makes the scheduled auto-flush redundant: stopping it
+      releases the timer while keeping the deadline semantics. On a write failure
+      nothing is stopped so that the next timer tick can retry */
+      this.#stopAutoFlushTimer();
+
       if (unload) {
+        /* releasing the bucket is the "done" signal: the auto timers must not
+        keep anything alive after it */
+        this.#stopAutoUnloadTimer();
         this.#data = undefined;
       }
     });
