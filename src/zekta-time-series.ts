@@ -226,7 +226,7 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
     });
   }
 
-  override insert(entries: TimeSeriesEntry<Uint8Array>[]): Promise<void> {
+  override insert(entries: readonly TimeSeriesEntry<Uint8Array>[]): Promise<void> {
     return this.#run((): Promise<void> | void => {
       if (entries.length === 0) {
         return;
@@ -238,7 +238,7 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
 
       return concurrentPromises(
         entries
-          .sort(sortTimeSeriesEntries)
+          .toSorted(sortTimeSeriesEntries)
           .map(({ time, value }: TimeSeriesEntry<Uint8Array>): Promise<void> => {
             return this.#getBucket(time).push(time, value);
           }),

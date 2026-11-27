@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { TimeSeriesEntry } from '@thingmate/time-series';
 import { ZektaTimeSeries } from './zekta-time-series.ts';
 
 describe('ZektaTimeSeries', () => {
@@ -50,6 +51,31 @@ describe('ZektaTimeSeries', () => {
         { time: 10, value: new Uint8Array([1, 0, 0, 0]) },
         { time: 600, value: new Uint8Array([3, 0, 0, 0]) },
       ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('should not mutate the entries array passed by the caller', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-series-'));
+    try {
+      const series: ZektaTimeSeries = await ZektaTimeSeries.open({
+        dirPath: directory,
+        valueByteLength: 4,
+        bucketTimeRange: 512,
+        create: true,
+      });
+
+      const entries: TimeSeriesEntry<Uint8Array>[] = [
+        { time: 30, value: new Uint8Array([3, 0, 0, 0]) },
+        { time: 10, value: new Uint8Array([1, 0, 0, 0]) },
+        { time: 20, value: new Uint8Array([2, 0, 0, 0]) },
+      ];
+      const snapshot: readonly unknown[] = [...entries];
+
+      await series.insert(entries);
+
+      expect(entries).toEqual(snapshot);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
