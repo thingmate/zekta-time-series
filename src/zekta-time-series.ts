@@ -96,6 +96,9 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
     let buckets: ZektaTimeBucket[];
     try {
       buckets = (await readdir(bucketsPath.toString()))
+        .filter((fileName: string): boolean => {
+          return BUCKET_FILE_NAME_PATTERN.test(fileName);
+        })
         .map((fileName: string): ZektaTimeBucket => {
           return ZektaTimeBucket.fromFilePath({
             filePath: bucketsPath.concat(fileName),
@@ -343,3 +346,7 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
 async function concurrentPromises(promises: Iterable<PromiseLike<any>>): Promise<void> {
   handlePromiseAllSettledResult(await Promise.allSettled(promises));
 }
+
+/* INTERNAL */
+
+const BUCKET_FILE_NAME_PATTERN: RegExp = /^-?\d+\.bucket$/;

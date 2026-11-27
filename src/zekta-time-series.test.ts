@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -100,6 +100,65 @@ describe('ZektaTimeSeries', () => {
 
       /* the failed insert must be a no-op: nothing applied, anywhere */
       await expect(series.select({ from: 0, to: 1000 })).resolves.toEqual([]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('should ignore stray files and reject misaligned bucket files when opening', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-series-'));
+    try {
+      const series: ZektaTimeSeries = await ZektaTimeSeries.open({
+        dirPath: directory,
+        valueByteLength: 4,
+        bucketTimeRange: 512,
+        create: true,
+      });
+      await series.push(600, new Uint8Array([6, 0, 0, 0]));
+      await series.flush();
+
+      await writeFile(join(directory, 'buckets', 'notes.txt'), 'stray');
+
+      /* a stray file must not prevent the series from opening */
+      const reopened: ZektaTimeSeries = await ZektaTimeSeries.open({
+        dirPath: directory,
+        valueByteLength: 4,
+        bucketTimeRange: 512,
+      });
+      await expect(reopened.select({ from: 0, to: 1000 })).resolves.toEqual([
+        { time: 600, value: new Uint8Array([6, 0, 0, 0]) },
+      ]);
+
+      /* a bucket-looking file which is not aligned on the bucket time range
+      indicates a corruption or a configuration change: opening must fail */
+      await writeFile(join(directory, 'buckets', '700.bucket'), '');
+      await expect(
+        ZektaTimeSeries.open({ dirPath: directory, valueByteLength: 4, bucketTimeRange: 512 }),
+      ).rejects.toThrow(/isaligned|multiple/i);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('should reject non-canonical bucket file names when opening', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-series-'));
+    try {
+      await ZektaTimeSeries.open({
+        dirPath: directory,
+        valueByteLength: 4,
+        bucketTimeRange: 512,
+        create: true,
+      });
+      await mkdir(join(directory, 'buckets'), { recursive: true });
+
+      await writeFile(join(directory, 'buckets', '512.bucket'), '');
+      await writeFile(join(directory, 'buckets', '0512.bucket'), '');
+
+      /* non-canonical names would allow several files to resolve to the same
+      bucket start time: they indicate a corruption, opening must fail */
+      await expect(
+        ZektaTimeSeries.open({ dirPath: directory, valueByteLength: 4, bucketTimeRange: 512 }),
+      ).rejects.toThrow(/Invalid bucket file name/);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

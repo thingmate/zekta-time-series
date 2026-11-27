@@ -55,10 +55,23 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
     timeRange,
     ...options
   }: ZektaTimeBucketFromFilePathOptions): ZektaTimeBucket {
-    const from: number = Number(Path.of(filePath).stemAndExt().stem);
+    const stem: string = Path.of(filePath).stemAndExt().stem;
+    const from: number = Number(stem);
 
     if (!Number.isSafeInteger(from)) {
       throw new Error(`Invalid from: ${from}`);
+    }
+
+    if (stem !== from.toString()) {
+      /* non-canonical names (leading zeros, "-0", ...) would allow several
+      files to resolve to the same bucket start time */
+      throw new Error(`Invalid bucket file name: "${stem}", expected: "${from}".`);
+    }
+
+    if (from % timeRange !== 0) {
+      throw new Error(
+        `Misaligned bucket start time: ${from} is not a multiple of the bucket time range ${timeRange}.`,
+      );
     }
 
     return new ZektaTimeBucket({
