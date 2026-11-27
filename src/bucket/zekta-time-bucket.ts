@@ -81,14 +81,14 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
   readonly #valueByteLength: number;
   readonly #entryByteLength: number; // computed
 
-  #queue: Promise<any>;
+  #queue: Promise<unknown>;
 
   #data: ResizeableBuffer | undefined;
 
   #flushRequired: boolean;
 
-  #autoFlushTimer: any;
-  #autoUnloadTimer: any;
+  #autoFlushTimer: ReturnType<typeof setTimeout> | undefined;
+  #autoUnloadTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor({ bucketsPath, from, to, valueByteLength }: ZektaTimeBucketOptions) {
     super();
@@ -135,7 +135,9 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
   }
 
   #run<GReturn>(task: () => PromiseLike<GReturn> | GReturn): Promise<GReturn> {
-    return (this.#queue = this.#queue.then(task, task));
+    const queuedTask: Promise<GReturn> = this.#queue.then(task, task);
+    this.#queue = queuedTask;
+    return queuedTask;
   }
 
   /* LOAD/SAVE DATA */
