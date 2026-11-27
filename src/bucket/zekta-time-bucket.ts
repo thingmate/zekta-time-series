@@ -171,16 +171,25 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
 
   async #loadData(): Promise<void> {
     if (this.#data === undefined) {
+      let bytes: Uint8Array<ArrayBuffer>;
       try {
-        const bytes: Uint8Array<ArrayBuffer> = await readFile(this.#path.toString());
-        this.#data = new ResizeableBuffer(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        bytes = await readFile(this.#path.toString());
       } catch (error: unknown) {
         if ((error as any).code === 'ENOENT') {
           this.#data = new ResizeableBuffer();
+          return;
         } else {
           throw error;
         }
       }
+
+      if (bytes.byteLength % this.#entryByteLength !== 0) {
+        throw new Error(
+          `Corrupted bucket file: byte length ${bytes.byteLength} is not a multiple of the entry byte length ${this.#entryByteLength}.`,
+        );
+      }
+
+      this.#data = new ResizeableBuffer(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     }
   }
 

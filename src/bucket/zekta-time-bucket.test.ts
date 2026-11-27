@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -88,6 +88,31 @@ describe('ZektaTimeBucket', () => {
       await bucket.insert(entries);
 
       expect(entries).toEqual(snapshot);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('should throw a descriptive error when the bucket file size is not a multiple of the entry size', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-bucket-'));
+    try {
+      /* 2 complete entries (float64 time + 4-byte value = 12 bytes each) + a truncated 3-byte tail */
+      const corruptedBytes: Uint8Array = new Uint8Array(27);
+      const view: DataView = new DataView(corruptedBytes.buffer);
+      view.setFloat64(0, 10, true);
+      view.setFloat64(12, 20, true);
+
+      await writeFile(join(directory, '0.bucket'), corruptedBytes);
+
+      const bucket: ZektaTimeBucket = new ZektaTimeBucket({
+        bucketsPath: directory,
+        from: 0,
+        to: 100,
+        valueByteLength: 4,
+      });
+
+      /* currently: opaque RangeError from misaligned reads ("Invalid array length") */
+      await expect(bucket.select()).rejects.toThrow(/corrupted/i);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
