@@ -141,18 +141,15 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
   /* LOAD/SAVE DATA */
 
   #startAutoFlushTimer(): void {
-    this.#stopAutoFlushTimer();
+    if (this.#autoFlushTimer !== undefined) {
+      /* a flush is already scheduled: keep its original deadline, so that
+      sustained activity cannot defer the flush indefinitely */
+      return;
+    }
     this.#autoFlushTimer = setTimeout((): void => {
       this.#autoFlushTimer = undefined;
       this.flush({ unload: false }).catch(reportError);
     }, ZektaTimeBucket.#autoFlushTime);
-  }
-
-  #stopAutoFlushTimer(): void {
-    if (this.#autoFlushTimer !== undefined) {
-      clearTimeout(this.#autoFlushTimer);
-      this.#autoFlushTimer = undefined;
-    }
   }
 
   #startAutoUnloadTimer(): void {
@@ -198,7 +195,9 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
     task: (requireFlush: RequireFlush) => PromiseLike<GReturn> | GReturn,
   ): Promise<GReturn> {
     return this.#run(async (): Promise<GReturn> => {
-      this.#stopAutoFlushTimer();
+      /* only the auto-unload timer is reset per operation: unloading an active
+      bucket would cause reload storms, it must stay idle-based. The auto-flush
+      deadline is intentionally NOT reset: it is set by the first pending change */
       this.#stopAutoUnloadTimer();
 
       try {

@@ -178,4 +178,37 @@ describe('ZektaTimeBucket', () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  it('should flush periodically while writes continue without pause', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-bucket-'));
+    try {
+      const bucket: ZektaTimeBucket = new ZektaTimeBucket({
+        bucketsPath: directory,
+        from: 0,
+        to: 100,
+        valueByteLength: 4,
+      });
+
+      /* sustained writes for ~1.2s: the pending changes must reach the disk
+      within ~1s of the first change, even if the writes never pause */
+      for (let i: number = 0; i < 12; i += 1) {
+        await bucket.push(i, new Uint8Array([i, 0, 0, 0]));
+        await new Promise<void>((resolve): void => {
+          setTimeout(resolve, 100);
+        });
+      }
+
+      /* the bucket file must have been written while the writes were ongoing */
+      const persistedEntries: readonly TimeSeriesEntry<Uint8Array>[] = await new ZektaTimeBucket({
+        bucketsPath: directory,
+        from: 0,
+        to: 100,
+        valueByteLength: 4,
+      }).select();
+
+      expect(persistedEntries.length).toBeGreaterThan(0);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });
