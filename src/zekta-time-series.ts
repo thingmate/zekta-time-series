@@ -155,6 +155,16 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
   }
 
   /**
+   * Throws if the time is not a finite number: non-finite times would corrupt
+   * the sorted bucket list (bucket resolution happens before bucket validation).
+   */
+  #throwIfTimeIsInvalid(time: number): void {
+    if (!Number.isFinite(time)) {
+      throw new RangeError(`Invalid time: ${time}`);
+    }
+  }
+
+  /**
    * Returns the bucket that contains the given time.
    */
   #getBucket(time: number): ZektaTimeBucket {
@@ -211,6 +221,7 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
 
   override push(time: number, value: Uint8Array): Promise<void> {
     return this.#run((): Promise<void> => {
+      this.#throwIfTimeIsInvalid(time);
       return this.#getBucket(time).push(time, value);
     });
   }
@@ -219,6 +230,10 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
     return this.#run((): Promise<void> | void => {
       if (entries.length === 0) {
         return;
+      }
+
+      for (let i: number = 0; i < entries.length; i += 1) {
+        this.#throwIfTimeIsInvalid(entries[i].time);
       }
 
       return concurrentPromises(
