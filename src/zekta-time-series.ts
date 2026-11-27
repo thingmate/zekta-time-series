@@ -10,26 +10,20 @@ import {
 } from '@thingmate/time-series';
 import { Path, type PathInput } from '@xstd/path';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { ZektaTimeBucket, type ZektaTimeBucketFlushOptions } from './bucket/zekta-time-bucket.ts';
+import { ZektaTimeSeriesConfigV1Schema } from './config/v1/zekta-time-series-config-v1-schema.ts';
+import type { ZektaTimeSeriesConfigV1 } from './config/v1/zekta-time-series-config-v1.ts';
 import { binarySearch } from './helpers.private/binary-search/binary-search.ts';
 import { handlePromiseAllSettledResult } from './helpers.private/handle-promise-all-settled-result.ts';
-import { ZektaTimeBucket, type ZektaTimeBucketFlushOptions } from './zekta-time-bucket.ts';
 
 /* CONFIG */
-
-interface ZektaTimeSeriesConfig<GVersion extends number> {
-  readonly version: GVersion;
-}
-
-interface ZektaTimeSeriesConfigV1 extends ZektaTimeSeriesConfig<1> {
-  readonly valueByteLength: number;
-}
 
 /* OPEN */
 
 export interface OpenZektaTimeSeriesOptions
   extends
-    Partial<Pick<ZektaTimeSeriesConfigV1, 'valueByteLength'>>,
-    Omit<ZektaTimeSeriesConfigV1, 'version' | 'valueByteLength'> {
+    Partial<Pick<ZektaTimeSeriesConfigV1, 'valueByteLength' | 'bucketTimeRange'>>,
+    Omit<ZektaTimeSeriesConfigV1, 'version' | 'valueByteLength' | 'bucketTimeRange'> {
   readonly dirPath: PathInput;
   readonly create?: boolean;
 }
@@ -37,6 +31,7 @@ export interface OpenZektaTimeSeriesOptions
 interface ZektaTimeSeriesOptions {
   readonly dirPath: PathInput;
   readonly valueByteLength: number;
+  readonly bucketTimeRange: number;
   readonly bucketsPath: Path;
   readonly buckets: ZektaTimeBucket[];
 }
@@ -47,6 +42,7 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
   static async open({
     dirPath,
     valueByteLength,
+    bucketTimeRange,
     create = true,
   }: OpenZektaTimeSeriesOptions): Promise<ZektaTimeSeries> {
     dirPath = Path.of(dirPath);
@@ -56,12 +52,9 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
     let config: ZektaTimeSeriesConfigV1;
 
     try {
-      // TODO validate config file format/schema
-      config = JSON.parse(await readFile(configPath.toString(), { encoding: 'utf8' }));
-
-      if (config.version !== 1) {
-        throw new Error(`Unsupported version: ${config.version}`);
-      }
+      config = ZektaTimeSeriesConfigV1Schema.parse(
+        JSON.parse(await readFile(configPath.toString(), { encoding: 'utf8' })),
+      );
 
       if (valueByteLength === undefined) {
         valueByteLength = config.valueByteLength;
@@ -70,15 +63,26 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
           `Incompatible valueByteLength: ${config.valueByteLength} !== ${valueByteLength}`,
         );
       }
+
+      if (bucketTimeRange === undefined) {
+        bucketTimeRange = config.bucketTimeRange;
+      } else if (config.bucketTimeRange !== bucketTimeRange) {
+        throw new Error(
+          `Incompatible bucketTimeRange: ${config.bucketTimeRange} !== ${bucketTimeRange}`,
+        );
+      }
     } catch (error: unknown) {
       if ((error as any).code === 'ENOENT' && create) {
         if (valueByteLength === undefined) {
           throw new Error('Missing valueByteLength, while trying to create a new time series.');
         }
 
+        bucketTimeRange ??= 512;
+
         config = {
           version: 1,
           valueByteLength,
+          bucketTimeRange,
         };
         await mkdir(configPath.dirname().toString(), { recursive: true });
         await writeFile(configPath.toString(), JSON.stringify(config), { encoding: 'utf8' });
@@ -96,6 +100,7 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
           return ZektaTimeBucket.fromFilePath({
             filePath: bucketsPath.concat(fileName),
             valueByteLength,
+            timeRange: bucketTimeRange,
           });
         })
         .sort(ZektaTimeBucket.sortFnc);
@@ -117,15 +122,22 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
 
   readonly #bucketsPath: Path;
   readonly #valueByteLength: number;
+  readonly #bucketTimeRange: number;
   readonly #buckets: ZektaTimeBucket[]; // sorted list of buckets
 
   #queue: Promise<any>;
 
-  private constructor({ bucketsPath, valueByteLength, buckets }: ZektaTimeSeriesOptions) {
+  private constructor({
+    bucketsPath,
+    valueByteLength,
+    bucketTimeRange,
+    buckets,
+  }: ZektaTimeSeriesOptions) {
     super();
 
     this.#bucketsPath = bucketsPath;
     this.#valueByteLength = valueByteLength;
+    this.#bucketTimeRange = bucketTimeRange;
     this.#buckets = buckets;
 
     this.#queue = Promise.resolve();
@@ -135,25 +147,36 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
     return (this.#queue = this.#queue.then(task, task));
   }
 
+  /**
+   * Returns the start time (`from`) of the bucket that contains the given time.
+   */
+  #getBucketStartTime(time: number): number {
+    return Math.floor(time / this.#bucketTimeRange);
+  }
+
+  /**
+   * Returns the bucket that contains the given time.
+   */
   #getBucket(time: number): ZektaTimeBucket {
-    const bucketId: number = ZektaTimeBucket.getIdFromTime(time);
+    const bucketStartTime: number = this.#getBucketStartTime(time);
 
     const insertIndexInArray: number = binarySearch(
       this.#buckets.length,
       (indexInArray: number): number => {
-        return this.#buckets[indexInArray].id - bucketId;
+        return this.#buckets[indexInArray].from - bucketStartTime;
       },
     );
 
     if (
       insertIndexInArray < this.#buckets.length &&
-      this.#buckets[insertIndexInArray].id === bucketId
+      this.#buckets[insertIndexInArray].from === bucketStartTime
     ) {
       return this.#buckets[insertIndexInArray];
     } else {
       const bucket: ZektaTimeBucket = new ZektaTimeBucket({
         bucketsPath: this.#bucketsPath,
-        id: bucketId,
+        from: bucketStartTime,
+        to: bucketStartTime + this.#bucketTimeRange,
         valueByteLength: this.#valueByteLength,
       });
       this.#buckets.splice(insertIndexInArray, 0, bucket);
@@ -161,21 +184,24 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
     }
   }
 
+  /**
+   * Returns the bucket indexes that contain the given time range.
+   */
   #getTimeRangeBucketIndexesInArray({
     from,
     to /* included */,
   }: TimeSeriesTimeRange): TimeSeriesTimeRange {
-    const fromBucketIndex: number = ZektaTimeBucket.getIdFromTime(from);
-    const toBucketIndex: number = ZektaTimeBucket.getIdFromTime(to);
+    const fromBucketStartTime: number = this.#getBucketStartTime(from);
+    const toBucketStartTime: number = this.#getBucketStartTime(to);
 
     return {
       from: binarySearch(this.#buckets.length, (indexInArray: number): number => {
-        return this.#buckets[indexInArray].id - fromBucketIndex;
+        return this.#buckets[indexInArray].from - fromBucketStartTime;
       }),
       to: Math.min(
         this.#buckets.length,
         binarySearch(this.#buckets.length, (indexInArray: number): number => {
-          return this.#buckets[indexInArray].id - toBucketIndex;
+          return this.#buckets[indexInArray].from - toBucketStartTime;
         }) + 1,
       ) /* excluded */,
     };
@@ -263,7 +289,7 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
 
   override flush(options?: ZektaTimeBucketFlushOptions): Promise<void> {
     return this.#run((): Promise<void> => {
-      // TODO: remove from "buckets" the empty buckets
+      // TODO: remove from "buckets" the empty buckets ?
       return concurrentPromises(
         this.#buckets.map((bucket: ZektaTimeBucket): Promise<void> => {
           return bucket.flush(options);

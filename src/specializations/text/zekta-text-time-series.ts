@@ -4,7 +4,7 @@ import {
   type TimeSeriesEntry,
   type TimeSeriesSelectOptions,
 } from '@thingmate/time-series';
-import { type ZektaTimeBucketFlushOptions } from '../../zekta-time-bucket.ts';
+import { type ZektaTimeBucketFlushOptions } from '../../bucket/zekta-time-bucket.ts';
 import {
   type OpenZektaBytesTimeSeriesOptions,
   ZektaBytesTimeSeries,

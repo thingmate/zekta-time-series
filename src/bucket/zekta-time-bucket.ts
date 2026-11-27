@@ -10,16 +10,17 @@ import {
 } from '@thingmate/time-series';
 import { Path, type PathInput } from '@xstd/path';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { binarySearch } from './helpers.private/binary-search/binary-search.ts';
-import { ResizeableBuffer } from './helpers.private/resizeable-buffer.ts';
+import { binarySearch } from '../helpers.private/binary-search/binary-search.ts';
+import { ResizeableBuffer } from '../helpers.private/resizeable-buffer.ts';
 
 /* TYPES */
 
 export interface ZektaTimeBucketFromFilePathOptions extends Omit<
   ZektaTimeBucketOptions,
-  'bucketsPath' | 'id'
+  'bucketsPath' | 'from' | 'to'
 > {
   readonly filePath: PathInput;
+  readonly timeRange: number;
 }
 
 export interface ZektaTimeBucketFlushOptions {
@@ -34,7 +35,8 @@ interface RequireFlush {
 
 export interface ZektaTimeBucketOptions {
   readonly bucketsPath: PathInput;
-  readonly id: number;
+  readonly from: number;
+  readonly to: number;
   readonly valueByteLength: number;
 }
 
@@ -47,57 +49,34 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
   static readonly #autoFlushTime: number = 1000;
   static readonly #autoUnloadTime: number = 5000;
 
-  /* TIME RANGE */
-
-  static readonly #timeRange: number = 512;
-
-  static get timeRange(): number {
-    return this.#timeRange;
-  }
-
-  static getIndexFromFilePath(filePath: PathInput): number {
-    const index: number = Number(Path.of(filePath).stemAndExt().stem);
-
-    if (!Number.isSafeInteger(index)) {
-      throw new Error(`Invalid index: ${index}`);
-    }
-
-    return index;
-  }
-
-  static getIdFromTime(time: number): number {
-    return Math.floor(time / ZektaTimeBucket.#timeRange);
-  }
-
-  static getTimeFromId(id: number): number {
-    console.assert(Number.isSafeInteger(id));
-    return id * ZektaTimeBucket.#timeRange;
-  }
-
-  /* MISC */
-
   static fromFilePath({
     filePath,
+    timeRange,
     ...options
   }: ZektaTimeBucketFromFilePathOptions): ZektaTimeBucket {
+    const from: number = Number(Path.of(filePath).stemAndExt().stem);
+
+    if (!Number.isSafeInteger(from)) {
+      throw new Error(`Invalid from: ${from}`);
+    }
+
     return new ZektaTimeBucket({
       ...options,
       bucketsPath: Path.of(filePath).dirname(),
-      id: this.getIndexFromFilePath(filePath),
+      from,
+      to: from + timeRange,
     });
   }
 
   static readonly sortFnc = (a: ZektaTimeBucket, b: ZektaTimeBucket): number => {
-    return a.#id - b.#id;
+    return a.#from - b.#from;
   };
 
   readonly #path: Path;
 
-  readonly #id: number;
-  readonly #from: number; // computed
-  readonly #to: number; // computed
+  readonly #from: number;
+  readonly #to: number;
 
-  readonly #timeByteLength: number; // static
   readonly #valueByteLength: number;
   readonly #entryByteLength: number; // computed
 
@@ -105,31 +84,25 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
 
   #data: ResizeableBuffer | undefined;
 
-  #requireFlush: boolean;
+  #flushRequired: boolean;
 
   #autoFlushTimer: any;
   #autoUnloadTimer: any;
 
-  constructor({ bucketsPath, id, valueByteLength }: ZektaTimeBucketOptions) {
+  constructor({ bucketsPath, from, to, valueByteLength }: ZektaTimeBucketOptions) {
     super();
 
-    this.#path = Path.of(bucketsPath).concat(`${id}.bucket`);
+    this.#path = Path.of(bucketsPath).concat(`${from}.bucket`);
 
-    this.#id = id;
-    this.#from = ZektaTimeBucket.getTimeFromId(this.#id);
-    this.#to = ZektaTimeBucket.getTimeFromId(this.#id + 1);
+    this.#from = from;
+    this.#to = to;
 
-    this.#timeByteLength = 8;
     this.#valueByteLength = valueByteLength;
-    this.#entryByteLength = this.#timeByteLength + this.#valueByteLength;
+    this.#entryByteLength = timeByteLength + this.#valueByteLength;
 
     this.#queue = Promise.resolve();
 
-    this.#requireFlush = false;
-  }
-
-  get id(): number {
-    return this.#id;
+    this.#flushRequired = false;
   }
 
   get from(): number {
@@ -221,7 +194,7 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
       try {
         await this.#loadData();
         return await task((): void => {
-          this.#requireFlush = true;
+          this.#flushRequired = true;
         });
       } finally {
         this.#startAutoFlushTimer();
@@ -232,22 +205,22 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
 
   /* READ/WRITE DATA */
 
-  #getTime(entryByteOffset: number): number {
+  #readTime(entryByteOffset: number): number {
     return this.#data!.view.getFloat64(entryByteOffset, true);
   }
 
-  #setTime(entryByteOffset: number, time: number): void {
+  #writeTime(entryByteOffset: number, time: number): void {
     this.#data!.view.setFloat64(entryByteOffset, time, true);
   }
 
-  #getValue(entryByteOffset: number): Uint8Array {
-    const valueByteOffset: number = entryByteOffset + this.#timeByteLength;
+  #readValue(entryByteOffset: number): Uint8Array {
+    const valueByteOffset: number = entryByteOffset + timeByteLength;
     return this.#data!.bytes.slice(valueByteOffset, valueByteOffset + this.#valueByteLength);
   }
 
-  #setValue(entryByteOffset: number, value: Uint8Array): void {
+  #writeValue(entryByteOffset: number, value: Uint8Array): void {
     console.assert(value.length === this.#valueByteLength);
-    this.#data!.bytes.set(value, entryByteOffset + this.#timeByteLength);
+    this.#data!.bytes.set(value, entryByteOffset + timeByteLength);
   }
 
   #getInsertionByteOffset(time: number): number {
@@ -258,16 +231,16 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
     } else {
       const lastEntryByteOffset: number = this.#data!.length - this.#entryByteLength;
 
-      if (time >= this.#getTime(lastEntryByteOffset) /* lastTime*/) {
+      if (time >= this.#readTime(lastEntryByteOffset) /* lastTime*/) {
         // insert at the end
         return this.#data!.length;
-      } else if (time <= this.#getTime(0) /* firstTime */) {
+      } else if (time <= this.#readTime(0) /* firstTime */) {
         // insert at the beginning
         return 0;
       } else {
         return (
           binarySearch(this.#data!.length / this.#entryByteLength, (index: number): number => {
-            return this.#getTime(index * this.#entryByteLength) - time;
+            return this.#readTime(index * this.#entryByteLength) - time;
           }) * this.#entryByteLength
         );
       }
@@ -278,14 +251,14 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
     let fromEntryByteOffset: number = this.#getInsertionByteOffset(from);
     while (
       fromEntryByteOffset >= this.#entryByteLength &&
-      from === this.#getTime(fromEntryByteOffset - this.#entryByteLength)
+      from === this.#readTime(fromEntryByteOffset - this.#entryByteLength)
     ) {
       fromEntryByteOffset -= this.#entryByteLength;
     }
 
     let toEntryByteOffset: number = this.#getInsertionByteOffset(to);
 
-    while (toEntryByteOffset < this.#data!.length && to === this.#getTime(toEntryByteOffset)) {
+    while (toEntryByteOffset < this.#data!.length && to === this.#readTime(toEntryByteOffset)) {
       toEntryByteOffset += this.#entryByteLength;
     }
 
@@ -295,7 +268,7 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
     };
   }
 
-  #pushRaw(time: number, value: Uint8Array): number {
+  #push(time: number, value: Uint8Array): number {
     console.assert(this.isTimeInRange(time));
     console.assert(this.#data !== undefined);
 
@@ -307,8 +280,8 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
       insertByteOffset,
       this.#data!.length,
     );
-    this.#setTime(insertByteOffset, time);
-    this.#setValue(insertByteOffset, value);
+    this.#writeTime(insertByteOffset, time);
+    this.#writeValue(insertByteOffset, value);
 
     return insertByteOffset;
   }
@@ -319,7 +292,7 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
     return this.#runDataOperation(async (requireFlush: RequireFlush): Promise<void> => {
       this.throwIfTimeOutOfRange(time);
       this.#throwIfValueLengthIsInvalid(value);
-      this.#pushRaw(time, value);
+      this.#push(time, value);
       requireFlush();
     });
   }
@@ -336,7 +309,7 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
         const { time, value } = entries[i];
         this.throwIfTimeOutOfRange(time);
         this.#throwIfValueLengthIsInvalid(value);
-        this.#pushRaw(time, value);
+        this.#push(time, value);
       }
 
       requireFlush();
@@ -370,8 +343,8 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
           entryIndex += 1, entryByteOffset += this.#entryByteLength
         ) {
           entries[entryIndex] = {
-            time: this.#getTime(entryByteOffset),
-            value: this.#getValue(entryByteOffset),
+            time: this.#readTime(entryByteOffset),
+            value: this.#readValue(entryByteOffset),
           };
         }
       } else {
@@ -382,8 +355,8 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
           entryIndex += 1, entryByteOffset -= this.#entryByteLength
         ) {
           entries[entryIndex] = {
-            time: this.#getTime(entryByteOffset),
-            value: this.#getValue(entryByteOffset),
+            time: this.#readTime(entryByteOffset),
+            value: this.#readValue(entryByteOffset),
           };
         }
       }
@@ -432,7 +405,7 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
 
   override flush({ unload = false }: ZektaTimeBucketFlushOptions = {}): Promise<void> {
     return this.#run(async (): Promise<void> => {
-      if (this.#requireFlush) {
+      if (this.#flushRequired) {
         console.assert(this.#data !== undefined);
 
         await mkdir(this.#path.dirname().toString(), {
@@ -447,7 +420,7 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
           await writeFile(this.#path.toString(), this.#data!.bytes.subarray(0, this.#data!.length));
         }
 
-        this.#requireFlush = false;
+        this.#flushRequired = false;
       }
 
       if (unload) {
@@ -456,3 +429,7 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
     });
   }
 }
+
+/* INTERNAL */
+
+const timeByteLength: number = 8; // float64
