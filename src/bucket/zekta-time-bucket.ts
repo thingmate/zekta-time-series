@@ -9,7 +9,8 @@ import {
   type TimeSeriesTimeRange,
 } from '@thingmate/time-series';
 import { Path, type PathInput } from '@xstd/path';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { binarySearch } from '../helpers.private/binary-search/binary-search.ts';
 import { ResizeableBuffer } from '../helpers.private/resizeable-buffer.ts';
 
@@ -424,16 +425,38 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
       if (this.#flushRequired) {
         console.assert(this.#data !== undefined);
 
-        await mkdir(this.#path.dirname().toString(), {
-          recursive: true,
-        });
-
         if (this.#data!.length === 0) {
+          /* no data: the bucket file must not exist, nothing else to do */
           await rm(this.#path.toString(), {
             force: true,
           });
         } else {
-          await writeFile(this.#path.toString(), this.#data!.bytes.subarray(0, this.#data!.length));
+          const bucketsDirPath: Path = this.#path.dirname();
+          /* the temp file lives in the parent directory: a leftover temp inside
+          the buckets directory would break "ZektaTimeSeries.open" (it parses every
+          file name as "<from>.bucket") */
+          const tempFilePath: Path = bucketsDirPath.dirname().concat(
+            `.zekta-bucket-${randomUUID()}.tmp`,
+          );
+
+          await mkdir(bucketsDirPath.toString(), {
+            recursive: true,
+          });
+
+          try {
+            /* write the new content aside, then make it visible atomically */
+            await writeFile(
+              tempFilePath.toString(),
+              this.#data!.bytes.subarray(0, this.#data!.length),
+              { flush: true },
+            );
+            await rename(tempFilePath.toString(), this.#path.toString());
+          } catch (error: unknown) {
+            await rm(tempFilePath.toString(), { force: true }).catch((): void => {
+              /* best effort cleanup, the original error matters more */
+            });
+            throw error;
+          }
         }
 
         this.#flushRequired = false;

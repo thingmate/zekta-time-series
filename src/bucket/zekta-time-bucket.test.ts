@@ -1,9 +1,21 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { TimeSeriesEntry } from '@thingmate/time-series';
 import { ZektaTimeBucket } from './zekta-time-bucket.ts';
+
+/* pass-through mock of node:fs/promises, so individual tests can fault-inject
+on writeFile (e.g. simulate a crash in the middle of a flush) */
+vi.mock('node:fs/promises', async (importOriginal): Promise<typeof import('node:fs/promises')> => {
+  const actual: typeof import('node:fs/promises') = await importOriginal<
+    typeof import('node:fs/promises')
+  >();
+  return {
+    ...actual,
+    writeFile: vi.fn(actual.writeFile) as typeof writeFile,
+  };
+});
 
 describe('ZektaTimeBucket', () => {
   it('should not crash the process when the auto-flush timer reports a flush failure', async () => {
@@ -113,6 +125,55 @@ describe('ZektaTimeBucket', () => {
 
       /* currently: opaque RangeError from misaligned reads ("Invalid array length") */
       await expect(bucket.select()).rejects.toThrow(/corrupted/i);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('should leave the previous bucket file intact when a flush is interrupted mid-write', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-bucket-'));
+    try {
+      const actualFs: typeof import('node:fs/promises') = await vi.importActual('node:fs/promises');
+      const bucketFilePath: string = join(directory, '0.bucket');
+
+      const bucket: ZektaTimeBucket = new ZektaTimeBucket({
+        bucketsPath: directory,
+        from: 0,
+        to: 100,
+        valueByteLength: 4,
+      });
+
+      await bucket.insert([
+        { time: 10, value: new Uint8Array([1, 0, 0, 0]) },
+        { time: 20, value: new Uint8Array([2, 0, 0, 0]) },
+      ]);
+      await bucket.flush();
+      const persistedBytes: Uint8Array = new Uint8Array(await readFile(bucketFilePath));
+
+      await bucket.push(30, new Uint8Array([3, 0, 0, 0]));
+
+      /* fault injection: the write is interrupted after half the new content */
+      vi.mocked(writeFile).mockImplementationOnce(async (file, data, options): Promise<void> => {
+        const bytes: Uint8Array = data as Uint8Array;
+        await actualFs.writeFile(file, bytes.subarray(0, bytes.length >> 1), options);
+        throw new Error('simulated crash mid-write');
+      });
+      await expect(bucket.flush()).rejects.toThrow('simulated crash mid-write');
+
+      /* the previous complete content must still be on disk, untouched */
+      expect(new Uint8Array(await readFile(bucketFilePath))).toEqual(persistedBytes);
+
+      /* and a fresh instance must reload exactly the previous entries */
+      const reloadedBucket: ZektaTimeBucket = new ZektaTimeBucket({
+        bucketsPath: directory,
+        from: 0,
+        to: 100,
+        valueByteLength: 4,
+      });
+      await expect(reloadedBucket.select()).resolves.toEqual([
+        { time: 10, value: new Uint8Array([1, 0, 0, 0]) },
+        { time: 20, value: new Uint8Array([2, 0, 0, 0]) },
+      ]);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
