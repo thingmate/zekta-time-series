@@ -80,4 +80,28 @@ describe('ZektaTimeSeries', () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  it('should not partially apply an insert batch when one entry is invalid', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-series-'));
+    try {
+      const series: ZektaTimeSeries = await ZektaTimeSeries.open({
+        dirPath: directory,
+        valueByteLength: 4,
+        bucketTimeRange: 512,
+        create: true,
+      });
+
+      const entries: TimeSeriesEntry<Uint8Array>[] = [
+        { time: 10, value: new Uint8Array([1, 0, 0, 0]) } /* valid, bucket [0, 512[ */,
+        { time: 600, value: new Uint8Array([2, 0, 0]) } /* invalid value length */,
+      ];
+
+      await expect(series.insert(entries)).rejects.toThrow();
+
+      /* the failed insert must be a no-op: nothing applied, anywhere */
+      await expect(series.select({ from: 0, to: 1000 })).resolves.toEqual([]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });

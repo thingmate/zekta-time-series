@@ -165,6 +165,15 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
   }
 
   /**
+   * Throws if the value length does not match the configured value byte length.
+   */
+  #throwIfValueLengthIsInvalid(value: Uint8Array): void {
+    if (value.length !== this.#valueByteLength) {
+      throw new Error(`Invalid value length: ${value.length}, expected: ${this.#valueByteLength}.`);
+    }
+  }
+
+  /**
    * Returns the bucket that contains the given time.
    */
   #getBucket(time: number): ZektaTimeBucket {
@@ -222,6 +231,7 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
   override push(time: number, value: Uint8Array): Promise<void> {
     return this.#run((): Promise<void> => {
       this.#throwIfTimeIsInvalid(time);
+      this.#throwIfValueLengthIsInvalid(value);
       return this.#getBucket(time).push(time, value);
     });
   }
@@ -232,8 +242,11 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
         return;
       }
 
+      /* validate everything first: a failing insert must not apply anything */
       for (let i: number = 0; i < entries.length; i += 1) {
-        this.#throwIfTimeIsInvalid(entries[i].time);
+        const { time, value } = entries[i];
+        this.#throwIfTimeIsInvalid(time);
+        this.#throwIfValueLengthIsInvalid(value);
       }
 
       return concurrentPromises(
