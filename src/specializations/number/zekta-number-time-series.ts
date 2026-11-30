@@ -5,7 +5,7 @@ import {
   type TimeSeriesSelectOptions,
 } from '@thingmate/time-series';
 import { type PathInput } from '@xstd/path';
-import { type ZektaTimeBucketFlushOptions } from '../../bucket/zekta-time-bucket.ts';
+import { type ZektaTimeBucketFlushOptions } from '../../bucket.private/zekta-time-bucket.ts';
 import { type OpenZektaTimeSeriesOptions, ZektaTimeSeries } from '../../zekta-time-series.ts';
 
 /* OPEN */
@@ -18,18 +18,8 @@ export interface OpenZektaNumberTimeSeriesOptions extends Omit<
   readonly type: ZektaNumberTimeSeriesType;
 }
 
-export type ZektaNumberTimeSeriesType = 'u8' | 'i8' | 'u16' | 'i16' | 'u32' | 'i32' | 'f32' | 'f64';
-
-/* INTERNAL */
-
-interface ZektaNumberTimeSeriesOptions {
-  readonly timeSeries: ZektaTimeSeries;
-  readonly numberToUint8Array: NumberToUint8Array;
-  readonly uint8ArrayToNumber: Uint8ArrayToNumber;
-}
-
-type NumberToUint8Array = (input: number) => Uint8Array;
-type Uint8ArrayToNumber = (input: Uint8Array) => number;
+export type ZektaNumberTimeSeriesType =
+  'u8' | 'i8' | 'u16' | 'i16' | 'u32' | 'i32' | 'f16' | 'f32' | 'f64';
 
 /* CLASS */
 
@@ -109,7 +99,18 @@ export class ZektaNumberTimeSeries extends TimeSeries<number> {
   }
 }
 
-/* FUNCTIONS */
+/* INTERNAL */
+
+interface ZektaNumberTimeSeriesOptions {
+  readonly timeSeries: ZektaTimeSeries;
+  readonly numberToUint8Array: NumberToUint8Array;
+  readonly uint8ArrayToNumber: Uint8ArrayToNumber;
+}
+
+type NumberToUint8Array = (input: number) => Uint8Array;
+type Uint8ArrayToNumber = (input: Uint8Array) => number;
+
+// BYTE_LENGTH
 
 function zektaNumberTimeSeriesTypeToByteLength(type: ZektaNumberTimeSeriesType): number {
   switch (type) {
@@ -118,6 +119,7 @@ function zektaNumberTimeSeriesTypeToByteLength(type: ZektaNumberTimeSeriesType):
       return 1;
     case 'u16':
     case 'i16':
+    case 'f16':
       return 2;
     case 'u32':
     case 'i32':
@@ -130,10 +132,15 @@ function zektaNumberTimeSeriesTypeToByteLength(type: ZektaNumberTimeSeriesType):
   }
 }
 
+// TO_UINT8_ARRAY
+
 function zektaNumberTimeSeriesTypeToNumberToUint8Array(
   type: ZektaNumberTimeSeriesType,
 ): NumberToUint8Array {
   switch (type) {
+    /* each conversion allocates its own output: the converted value is written
+    later (queued operations, batched inserts), a shared buffer would be reused
+    before the writes happen */
     case 'u8':
       return (input: number): Uint8Array => {
         const output = new Uint8Array(1);
@@ -170,6 +177,16 @@ function zektaNumberTimeSeriesTypeToNumberToUint8Array(
         new DataView(output.buffer, output.byteOffset, output.byteLength).setInt32(0, input, true);
         return output;
       };
+    case 'f16':
+      return (input: number): Uint8Array => {
+        const output = new Uint8Array(2);
+        new DataView(output.buffer, output.byteOffset, output.byteLength).setFloat16(
+          0,
+          input,
+          true,
+        );
+        return output;
+      };
     case 'f32':
       return (input: number): Uint8Array => {
         const output = new Uint8Array(4);
@@ -194,6 +211,8 @@ function zektaNumberTimeSeriesTypeToNumberToUint8Array(
       throw new Error(`Unsupported type: ${type}`);
   }
 }
+
+// TO_NUMBER
 
 function zektaNumberTimeSeriesTypeToUint8ArrayToNumber(
   type: ZektaNumberTimeSeriesType,
@@ -228,6 +247,11 @@ function zektaNumberTimeSeriesTypeToUint8ArrayToNumber(
       return (input: Uint8Array): number => {
         console.assert(input.byteLength === 4);
         return new DataView(input.buffer, input.byteOffset, input.byteLength).getInt32(0, true);
+      };
+    case 'f16':
+      return (input: Uint8Array): number => {
+        console.assert(input.byteLength === 2);
+        return new DataView(input.buffer, input.byteOffset, input.byteLength).getFloat16(0, true);
       };
     case 'f32':
       return (input: Uint8Array): number => {
