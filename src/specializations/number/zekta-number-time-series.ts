@@ -74,7 +74,7 @@ export class ZektaNumberTimeSeries extends TimeSeries<number> {
     return this.#timeSeries.push(time, this.#numberToUint8Array(value));
   }
 
-  override insert(entries: TimeSeriesEntry<number>[]): Promise<void> {
+  override insert(entries: readonly TimeSeriesEntry<number>[]): Promise<void> {
     return this.#timeSeries.insert(
       entries.map(({ time, value }: TimeSeriesEntry<number>): TimeSeriesEntry<Uint8Array> => {
         return {
