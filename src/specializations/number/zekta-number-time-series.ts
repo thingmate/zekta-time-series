@@ -18,6 +18,20 @@ export interface OpenZektaNumberTimeSeriesOptions extends Omit<
   readonly type: ZektaNumberTimeSeriesType;
 }
 
+/**
+ * Value types supported by "ZektaNumberTimeSeries".
+ *
+ * Values are never validated: each type stores whatever it is given, with
+ * the underlying DataView setter semantics:
+ * - u8/i8/u16/i16/u32/i32: values are taken modulo the type range
+ *   (300 stored in "u8" reads back 44), non-integers are truncated toward
+ *   zero, NaN stores 0;
+ * - f16/f32: values are rounded to the type precision, values beyond the
+ *   type range overflow to +/-Infinity;
+ * - f64: every JavaScript number is stored losslessly.
+ *
+ * Passing values that fit the type is the caller's responsibility.
+ */
 export type ZektaNumberTimeSeriesType =
   'u8' | 'i8' | 'u16' | 'i16' | 'u32' | 'i32' | 'f16' | 'f32' | 'f64';
 
