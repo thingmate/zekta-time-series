@@ -8,10 +8,14 @@ import { uint8ArrayToHex } from '@xstd/hex';
 import { Path, type PathInput } from '@xstd/path';
 import { sha256 } from '@xstd/sha256';
 import { mkdir, readFile, readdir, rm } from 'node:fs/promises';
-import { createBucketTempFileName, cleanupBucketTempFiles } from '../../bucket.private/helpers.private/temp-files/temp-files.ts';
+import {
+  cleanupBucketTempFiles,
+  createBucketTempFileName,
+} from '../../bucket.private/helpers.private/temp-files/temp-files.ts';
 import { type ZektaTimeBucketFlushOptions } from '../../bucket.private/zekta-time-bucket.ts';
 import { handlePromiseAllSettledResult } from '../../helpers.private/handle-promise-all-settled-result.ts';
 import { safeWriteFile } from '../../helpers.private/safe-write-file/safe-write-file.ts';
+import { throwIfTimeIsInvalid } from '../../helpers.private/throw-if-time-is-invalid/throw-if-time-is-invalid.ts';
 import { type OpenZektaTimeSeriesOptions, ZektaTimeSeries } from '../../zekta-time-series.ts';
 
 /* OPEN */
@@ -97,12 +101,20 @@ export class ZektaBytesTimeSeries extends TimeSeries<Uint8Array> {
 
   override push(time: number, value: Uint8Array): Promise<void> {
     return this.#run(async (): Promise<void> => {
+      /* validated before the store: a rejected push must not store any file */
+      throwIfTimeIsInvalid(time);
       return this.#timeSeries.push(time, await this.#storeFile(value));
     });
   }
 
   override insert(entries: readonly TimeSeriesEntry<Uint8Array>[]): Promise<void> {
     return this.#run(async (): Promise<void> => {
+      /* every entry is validated before anything is stored: a rejected batch
+      must not leave any stored file behind */
+      for (let i: number = 0; i < entries.length; i += 1) {
+        throwIfTimeIsInvalid(entries[i].time);
+      }
+
       return this.#timeSeries.insert(
         handlePromiseAllSettledResult(
           await Promise.allSettled(

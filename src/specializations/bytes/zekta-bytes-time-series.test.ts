@@ -178,6 +178,30 @@ describe('ZektaBytesTimeSeries', () => {
     }
   });
 
+  it('should not store any file when an insert batch is rejected', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-bytes-time-series-'));
+    try {
+      const series: ZektaBytesTimeSeries = await ZektaBytesTimeSeries.open({
+        dirPath: directory,
+        bucketTimeRange: 512,
+        create: true,
+      });
+
+      await expect(
+        series.insert([
+          { time: 1, value: new Uint8Array([1, 2, 3]) },
+          { time: Number.NaN, value: new Uint8Array([4, 5, 6]) },
+        ]),
+      ).rejects.toThrow(RangeError);
+
+      /* the rejected batch must not leave any stored file behind: the files
+      directory is not even created */
+      await expect(stat(join(directory, 'files'))).rejects.toThrow();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it('should be a no-op when a fresh series is compacted', async () => {
     const directory: string = await mkdtemp(join(tmpdir(), 'zekta-bytes-time-series-'));
     try {

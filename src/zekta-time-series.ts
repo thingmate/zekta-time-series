@@ -19,6 +19,7 @@ import { ZektaTimeSeriesConfigV1Schema } from './config/v1/zekta-time-series-con
 import type { ZektaTimeSeriesConfigV1 } from './config/v1/zekta-time-series-config-v1.ts';
 import { binarySearch } from './helpers.private/binary-search/binary-search.ts';
 import { handlePromiseAllSettledResult } from './helpers.private/handle-promise-all-settled-result.ts';
+import { throwIfTimeIsInvalid } from './helpers.private/throw-if-time-is-invalid/throw-if-time-is-invalid.ts';
 
 /* CONFIG */
 
@@ -201,16 +202,6 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
   }
 
   /**
-   * Throws if the time is not a finite number: non-finite times would corrupt
-   * the sorted bucket list (bucket resolution happens before bucket validation).
-   */
-  #throwIfTimeIsInvalid(time: number): void {
-    if (!Number.isFinite(time)) {
-      throw new RangeError(`Invalid time: ${time}`);
-    }
-  }
-
-  /**
    * Throws if the value length does not match the configured value byte length.
    */
   #throwIfValueLengthIsInvalid(value: Uint8Array): void {
@@ -281,7 +272,7 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
    */
   override push(time: number, value: Uint8Array): Promise<void> {
     return this.#run((): Promise<void> => {
-      this.#throwIfTimeIsInvalid(time);
+      throwIfTimeIsInvalid(time);
       this.#throwIfValueLengthIsInvalid(value);
       return this.#getBucket(time).push(time, value);
     });
@@ -301,7 +292,7 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
       /* validate everything first: a failing insert must not apply anything */
       for (let i: number = 0; i < entries.length; i += 1) {
         const { time, value } = entries[i];
-        this.#throwIfTimeIsInvalid(time);
+        throwIfTimeIsInvalid(time);
         this.#throwIfValueLengthIsInvalid(value);
       }
 
