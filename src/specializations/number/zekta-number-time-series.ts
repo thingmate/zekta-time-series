@@ -234,47 +234,38 @@ function zektaNumberTimeSeriesTypeToUint8ArrayToNumber(
   switch (type) {
     case 'u8':
       return (input: Uint8Array): number => {
-        console.assert(input.byteLength === 1);
         return new DataView(input.buffer, input.byteOffset, input.byteLength).getUint8(0);
       };
     case 'i8':
       return (input: Uint8Array): number => {
-        console.assert(input.byteLength === 1);
         return new DataView(input.buffer, input.byteOffset, input.byteLength).getInt8(0);
       };
     case 'u16':
       return (input: Uint8Array): number => {
-        console.assert(input.byteLength === 2);
         return new DataView(input.buffer, input.byteOffset, input.byteLength).getUint16(0, true);
       };
     case 'i16':
       return (input: Uint8Array): number => {
-        console.assert(input.byteLength === 2);
         return new DataView(input.buffer, input.byteOffset, input.byteLength).getInt16(0, true);
       };
     case 'u32':
       return (input: Uint8Array): number => {
-        console.assert(input.byteLength === 4);
         return new DataView(input.buffer, input.byteOffset, input.byteLength).getUint32(0, true);
       };
     case 'i32':
       return (input: Uint8Array): number => {
-        console.assert(input.byteLength === 4);
         return new DataView(input.buffer, input.byteOffset, input.byteLength).getInt32(0, true);
       };
     case 'f16':
       return (input: Uint8Array): number => {
-        console.assert(input.byteLength === 2);
         return new DataView(input.buffer, input.byteOffset, input.byteLength).getFloat16(0, true);
       };
     case 'f32':
       return (input: Uint8Array): number => {
-        console.assert(input.byteLength === 4);
         return new DataView(input.buffer, input.byteOffset, input.byteLength).getFloat32(0, true);
       };
     case 'f64':
       return (input: Uint8Array): number => {
-        console.assert(input.byteLength === 8);
         return new DataView(input.buffer, input.byteOffset, input.byteLength).getFloat64(0, true);
       };
     default:
