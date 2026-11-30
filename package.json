@@ -1,6 +1,6 @@
 {
   "name": "@thingmate/zekta-time-series",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "description": "File-system backed time series: fixed-length values stored in time-bucketed files, with bytes, number and text specializations.",
   "keywords": [
