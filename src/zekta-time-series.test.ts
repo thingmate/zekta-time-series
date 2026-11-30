@@ -107,6 +107,23 @@ describe('ZektaTimeSeries', () => {
     }
   });
 
+  it('should reject invalid open-time configuration values instead of persisting them', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-series-'));
+    try {
+      await expect(
+        ZektaTimeSeries.open({ dirPath: directory, valueByteLength: -1 }),
+      ).rejects.toThrow();
+
+      /* the invalid configuration must not have been persisted: the directory
+      stays openable with a valid configuration */
+      await expect(
+        ZektaTimeSeries.open({ dirPath: directory, valueByteLength: 4 }),
+      ).resolves.toBeTruthy();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it('should ignore stray files and reject misaligned bucket files when opening', async () => {
     const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-series-'));
     try {

@@ -83,46 +83,51 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
 
     // 1) load config file
     const configPath: Path = dirPath.concat('zekta.config.json');
-    let config: ZektaTimeSeriesConfigV1;
+    let rawConfig: unknown;
+    let configFileMissing: boolean = false;
 
     try {
-      config = ZektaTimeSeriesConfigV1Schema.parse(
-        JSON.parse(await readFile(configPath.toString(), { encoding: 'utf8' })),
-      );
-
-      if (valueByteLength === undefined) {
-        valueByteLength = config.valueByteLength;
-      } else if (config.valueByteLength !== valueByteLength) {
-        throw new Error(
-          `Incompatible valueByteLength: ${config.valueByteLength} !== ${valueByteLength}`,
-        );
-      }
-
-      if (bucketTimeRange === undefined) {
-        bucketTimeRange = config.bucketTimeRange;
-      } else if (config.bucketTimeRange !== bucketTimeRange) {
-        throw new Error(
-          `Incompatible bucketTimeRange: ${config.bucketTimeRange} !== ${bucketTimeRange}`,
-        );
-      }
+      rawConfig = JSON.parse(await readFile(configPath.toString(), { encoding: 'utf8' }));
     } catch (error: unknown) {
-      if ((error as { code?: string }).code === 'ENOENT' && create) {
-        if (valueByteLength === undefined) {
-          throw new Error('Missing valueByteLength, while trying to create a new time series.');
-        }
-
-        bucketTimeRange ??= 512;
-
-        config = {
-          version: 1,
-          valueByteLength,
-          bucketTimeRange,
-        };
-        await mkdir(configPath.dirname().toString(), { recursive: true });
-        await writeFile(configPath.toString(), JSON.stringify(config), { encoding: 'utf8' });
-      } else {
+      if ((error as { code?: string }).code !== 'ENOENT' || !create) {
         throw error;
       }
+
+      if (valueByteLength === undefined) {
+        throw new Error('Missing valueByteLength, while trying to create a new time series.');
+      }
+
+      bucketTimeRange ??= 512;
+
+      /* creating: the provided options become the configuration */
+      configFileMissing = true;
+      rawConfig = {
+        version: 1,
+        valueByteLength,
+        bucketTimeRange,
+      };
+    }
+
+    /* a single validation point: a created configuration goes through the same
+    schema as a stored one, so an invalid open never persists a configuration
+    file which a later load would reject forever */
+    const config: ZektaTimeSeriesConfigV1 = ZektaTimeSeriesConfigV1Schema.parse(rawConfig);
+
+    if (valueByteLength !== undefined && config.valueByteLength !== valueByteLength) {
+      throw new Error(
+        `Incompatible valueByteLength: ${config.valueByteLength} !== ${valueByteLength}`,
+      );
+    }
+
+    if (bucketTimeRange !== undefined && config.bucketTimeRange !== bucketTimeRange) {
+      throw new Error(
+        `Incompatible bucketTimeRange: ${config.bucketTimeRange} !== ${bucketTimeRange}`,
+      );
+    }
+
+    if (configFileMissing) {
+      await mkdir(configPath.dirname().toString(), { recursive: true });
+      await writeFile(configPath.toString(), JSON.stringify(config), { encoding: 'utf8' });
     }
 
     // 2) load buckets
@@ -136,8 +141,8 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
         .map((fileName: string): ZektaTimeBucket => {
           return ZektaTimeBucket.fromFilePath({
             filePath: bucketsPath.concat(fileName),
-            valueByteLength,
-            timeRange: bucketTimeRange,
+            valueByteLength: config.valueByteLength,
+            timeRange: config.bucketTimeRange,
           });
         })
         .sort(ZektaTimeBucket.sortFnc);
