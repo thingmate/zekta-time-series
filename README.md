@@ -22,6 +22,9 @@ yarn add @thingmate/zekta-time-series
 npm install @thingmate/zekta-time-series --save
 ```
 
+> [!NOTE]
+> Requires Node.js >= 24
+
 ## 📜 Documentation
 
 This library implements the abstract `TimeSeries` class from

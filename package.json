@@ -17,6 +17,9 @@
   ],
   "author": "Valentin Richard",
   "license": "MIT",
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/thingmate/zekta-time-series.git"
