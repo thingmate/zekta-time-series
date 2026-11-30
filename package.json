@@ -2,8 +2,19 @@
   "name": "@thingmate/zekta-time-series",
   "version": "0.1.0",
   "type": "module",
-  "description": "Zekta time series implementation",
-  "keywords": [],
+  "description": "File-system backed time series: fixed-length values stored in time-bucketed files, with bytes, number and text specializations.",
+  "keywords": [
+    "time-series",
+    "timeseries",
+    "storage",
+    "persistence",
+    "filesystem",
+    "database",
+    "embedded",
+    "buckets",
+    "sensor-data",
+    "metrics"
+  ],
   "author": "Valentin Richard",
   "license": "MIT",
   "repository": {
