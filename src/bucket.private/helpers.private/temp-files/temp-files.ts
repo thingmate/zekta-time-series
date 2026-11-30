@@ -14,8 +14,9 @@ const BUCKET_TEMP_FILE_NAME_SUFFIX: string = '.tmp';
  */
 export async function cleanupBucketTempFiles(directoryPath: PathInput): Promise<void> {
   const directory: Path = Path.of(directoryPath);
-  await Promise.all(
-    (await readdir(directory.toString(), { withFileTypes: true }))
+  let tempFilePaths: Path[];
+  try {
+    tempFilePaths = (await readdir(directory.toString(), { withFileTypes: true }))
       .filter((entry): boolean => {
         return (
           entry.isFile() &&
@@ -25,9 +26,20 @@ export async function cleanupBucketTempFiles(directoryPath: PathInput): Promise<
             BUCKET_TEMP_FILE_NAME_PREFIX.length + BUCKET_TEMP_FILE_NAME_SUFFIX.length
         );
       })
-      .map((entry: Dirent): Promise<void> => {
-        return rm(directory.concat(entry.name).toString(), { force: true });
-      }),
+      .map((entry: Dirent): Path => {
+        return directory.concat(entry.name);
+      });
+  } catch (error: unknown) {
+    if ((error as { code?: string }).code === 'ENOENT') {
+      return; /* nothing to clean up */
+    }
+    throw error;
+  }
+
+  await Promise.all(
+    tempFilePaths.map((filePath: Path): Promise<void> => {
+      return rm(filePath.toString(), { force: true });
+    }),
   );
 }
 
