@@ -8,7 +8,7 @@ import { uint8ArrayToHex } from '@xstd/hex';
 import { Path, type PathInput } from '@xstd/path';
 import { sha256 } from '@xstd/sha256';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { type ZektaTimeBucketFlushOptions } from '../../bucket/zekta-time-bucket.ts';
+import { type ZektaTimeBucketFlushOptions } from '../../bucket.private/zekta-time-bucket.ts';
 import { handlePromiseAllSettledResult } from '../../helpers.private/handle-promise-all-settled-result.ts';
 import { type OpenZektaTimeSeriesOptions, ZektaTimeSeries } from '../../zekta-time-series.ts';
 

@@ -9,10 +9,10 @@ import {
   type TimeSeriesTimeRange,
 } from '@thingmate/time-series';
 import { Path, type PathInput } from '@xstd/path';
-import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { binarySearch } from '../helpers.private/binary-search/binary-search.ts';
 import { ResizeableBuffer } from '../helpers.private/resizeable-buffer.ts';
+import { createBucketTempFileName } from './helpers.private/temp-files/temp-files.ts';
 
 /* TYPES */
 
@@ -327,9 +327,8 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
         return;
       }
 
-      const sortedEntries: readonly TimeSeriesEntry<Uint8Array>[] = entries.toSorted(
-        sortTimeSeriesEntries,
-      );
+      const sortedEntries: readonly TimeSeriesEntry<Uint8Array>[] =
+        entries.toSorted(sortTimeSeriesEntries);
 
       /* validate everything first: a failing insert must not leave any trace */
       for (let i: number = 0; i < sortedEntries.length; i += 1) {
@@ -353,7 +352,8 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
 
       if (
         oldEntryCount === 0 ||
-        sortedEntries[0].time >= this.#readTime(oldByteLength - this.#entryByteLength) /* lastTime */
+        sortedEntries[0].time >=
+          this.#readTime(oldByteLength - this.#entryByteLength) /* lastTime */
       ) {
         /* fast path: every inserted entry lands after all the existing ones */
         insertByteOffsets.fill(oldByteLength);
@@ -525,9 +525,7 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
           /* the temp file lives in the parent directory: a leftover temp inside
           the buckets directory would break "ZektaTimeSeries.open" (it parses every
           file name as "<from>.bucket") */
-          const tempFilePath: Path = bucketsDirPath.dirname().concat(
-            `.zekta-bucket-${randomUUID()}.tmp`,
-          );
+          const tempFilePath: Path = bucketsDirPath.dirname().concat(createBucketTempFileName());
 
           await mkdir(bucketsDirPath.toString(), {
             recursive: true,

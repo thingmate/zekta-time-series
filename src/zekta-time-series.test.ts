@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -159,6 +159,41 @@ describe('ZektaTimeSeries', () => {
       await expect(
         ZektaTimeSeries.open({ dirPath: directory, valueByteLength: 4, bucketTimeRange: 512 }),
       ).rejects.toThrow(/Invalid bucket file name/);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('should clean up leftover bucket temp files when opening', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-series-'));
+    try {
+      const series: ZektaTimeSeries = await ZektaTimeSeries.open({
+        dirPath: directory,
+        valueByteLength: 4,
+        bucketTimeRange: 512,
+        create: true,
+      });
+      await series.push(600, new Uint8Array([6, 0, 0, 0]));
+      await series.flush();
+
+      /* leftovers from a process which died in the middle of a flush */
+      await writeFile(join(directory, '.zekta-bucket-123e4567-e89b.tmp'), 'leftover');
+      await writeFile(join(directory, 'keep-me.txt'), 'keep');
+
+      await ZektaTimeSeries.open({
+        dirPath: directory,
+        valueByteLength: 4,
+        bucketTimeRange: 512,
+      });
+
+      /* the leftover temp file must be gone... */
+      await expect(readFile(join(directory, '.zekta-bucket-123e4567-e89b.tmp'))).rejects.toThrow();
+
+      /* ...and unrelated files must be untouched */
+      await expect(readFile(join(directory, 'keep-me.txt'), { encoding: 'utf8' })).resolves.toBe(
+        'keep',
+      );
+      await expect(readFile(join(directory, 'zekta.config.json'), { encoding: 'utf8' })).resolves.toBeTruthy();
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
