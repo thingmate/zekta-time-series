@@ -104,4 +104,64 @@ describe('ZektaBytesTimeSeries', () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  it('should remove the stored files that are no longer referenced by any entry', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-bytes-time-series-'));
+    try {
+      const series: ZektaBytesTimeSeries = await ZektaBytesTimeSeries.open({
+        dirPath: directory,
+        bucketTimeRange: 512,
+        create: true,
+      });
+
+      const sharedValue: Uint8Array = new Uint8Array([1, 1, 1]);
+      const uniqueValue: Uint8Array = new Uint8Array([2, 2, 2]);
+      await series.push(1, sharedValue);
+      await series.push(2, uniqueValue);
+      await series.push(3, sharedValue); /* same value: shares the same stored file */
+      await series.flush();
+
+      const sharedPath: string = join(directory, 'files', uint8ArrayToHex(sha256(sharedValue)));
+      const uniquePath: string = join(directory, 'files', uint8ArrayToHex(sha256(uniqueValue)));
+
+      await series.delete({ from: 2, to: 2 });
+
+      /* "delete" does not reclaim: the file is still on disk… */
+      await expect(stat(uniquePath)).resolves.toBeTruthy();
+
+      /* …and "compact" removes exactly the unreferenced files: the shared
+      file stays (entries 1 and 3 still reference it) */
+      await series.compact();
+
+      await expect(stat(sharedPath)).resolves.toBeTruthy();
+      await expect(stat(uniquePath)).rejects.toThrow();
+
+      /* readFile yields a Buffer (Uint8Array subclass): compare as plain bytes */
+      const entries = await series.select();
+      expect(entries.length).toBe(2);
+      expect(entries[0].time).toBe(1);
+      expect(new Uint8Array(entries[0].value)).toEqual(sharedValue);
+      expect(entries[1].time).toBe(3);
+      expect(new Uint8Array(entries[1].value)).toEqual(sharedValue);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('should be a no-op when a fresh series is compacted', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-bytes-time-series-'));
+    try {
+      const series: ZektaBytesTimeSeries = await ZektaBytesTimeSeries.open({
+        dirPath: directory,
+        bucketTimeRange: 512,
+        create: true,
+      });
+
+      await series.compact();
+
+      await expect(series.select()).resolves.toEqual([]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });

@@ -7,7 +7,7 @@ import {
 import { uint8ArrayToHex } from '@xstd/hex';
 import { Path, type PathInput } from '@xstd/path';
 import { sha256 } from '@xstd/sha256';
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import { createBucketTempFileName } from '../../bucket.private/helpers.private/temp-files/temp-files.ts';
 import { type ZektaTimeBucketFlushOptions } from '../../bucket.private/zekta-time-bucket.ts';
 import { handlePromiseAllSettledResult } from '../../helpers.private/handle-promise-all-settled-result.ts';
@@ -155,6 +155,47 @@ export class ZektaBytesTimeSeries extends TimeSeries<Uint8Array> {
         recursive: true,
         force: true,
       });
+    });
+  }
+
+  /**
+   * Removes the stored files that are no longer referenced by any entry.
+   *
+   * It reads every entry of the series: call it after deletions, when you
+   * want to reclaim their storage.
+   */
+  async compact(): Promise<void> {
+    return this.#run(async (): Promise<void> => {
+      /* the referenced identifiers are read after everything is persisted:
+      removing a file still referenced on disk would leave a dangling entry
+      if a crash happens in between */
+      await this.#timeSeries.flush();
+
+      const referencedIds: Set<string> = new Set(
+        (await this.#timeSeries.select()).map(({ value }: TimeSeriesEntry<Uint8Array>): string => {
+          return uint8ArrayToHex(value);
+        }),
+      );
+
+      let fileNames: string[];
+      try {
+        fileNames = await readdir(this.#filesPath.toString());
+      } catch (error: unknown) {
+        if ((error as { code?: string }).code === 'ENOENT') {
+          return; /* nothing stored yet */
+        }
+        throw error;
+      }
+
+      await Promise.all(
+        fileNames
+          .filter((fileName: string): boolean => {
+            return !referencedIds.has(fileName);
+          })
+          .map((fileName: string): Promise<void> => {
+            return rm(this.#filesPath.concat(fileName).toString(), { force: true });
+          }),
+      );
     });
   }
 

@@ -90,6 +90,16 @@ export class ZektaTextTimeSeries extends TimeSeries<string> {
     return this.#timeSeries.drop();
   }
 
+  /**
+   * Removes the stored files that are no longer referenced by any entry.
+   *
+   * It reads every entry of the series: call it after deletions, when you
+   * want to reclaim their storage.
+   */
+  compact(): Promise<void> {
+    return this.#timeSeries.compact();
+  }
+
   /* FLUSH */
 
   override flush(options?: ZektaTimeBucketFlushOptions): Promise<void> {
