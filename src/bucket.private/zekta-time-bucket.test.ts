@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import type { Stats } from 'node:fs';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -117,16 +118,16 @@ describe('ZektaTimeBucket', () => {
     }
   });
 
-  it('should throw a descriptive error when the bucket file size is not a multiple of the entry size', async () => {
+  it('should repair a bucket file with a torn tail by trimming it to complete entries', async () => {
     const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-bucket-'));
     try {
-      /* 2 complete entries (float64 time + 4-byte value = 12 bytes each) + a truncated 3-byte tail */
-      const corruptedBytes: Uint8Array = new Uint8Array(27);
-      const view: DataView = new DataView(corruptedBytes.buffer);
+      /* 2 complete entries (float64 time + 4-byte value = 12 bytes each) + a 3-byte torn tail */
+      const tornBytes: Uint8Array = new Uint8Array(27);
+      const view: DataView = new DataView(tornBytes.buffer);
       view.setFloat64(0, 10, true);
       view.setFloat64(12, 20, true);
 
-      await writeFile(join(directory, '0.bucket'), corruptedBytes);
+      await writeFile(join(directory, '0.bucket'), tornBytes);
 
       const bucket: ZektaTimeBucket = new ZektaTimeBucket({
         bucketsPath: directory,
@@ -135,8 +136,15 @@ describe('ZektaTimeBucket', () => {
         valueByteLength: 4,
       });
 
-      /* currently: opaque RangeError from misaligned reads ("Invalid array length") */
-      await expect(bucket.select()).rejects.toThrow(/corrupted/i);
+      /* the complete entries are readable... */
+      await expect(bucket.select()).resolves.toEqual([
+        { time: 10, value: new Uint8Array([0, 0, 0, 0]) },
+        { time: 20, value: new Uint8Array([0, 0, 0, 0]) },
+      ]);
+
+      /* ...and the file itself is repaired on disk: exactly the 2 complete entries */
+      const bucketFileStat: Stats = await stat(join(directory, '0.bucket'));
+      expect(bucketFileStat.size).toBe(24);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

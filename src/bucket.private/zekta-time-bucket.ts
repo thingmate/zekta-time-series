@@ -9,7 +9,7 @@ import {
   type TimeSeriesTimeRange,
 } from '@thingmate/time-series';
 import { Path, type PathInput } from '@xstd/path';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, truncate, writeFile } from 'node:fs/promises';
 import { binarySearch } from '../helpers.private/binary-search/binary-search.ts';
 import { ResizeableBuffer } from '../helpers.private/resizeable-buffer.ts';
 import { createBucketTempFileName } from './helpers.private/temp-files/temp-files.ts';
@@ -203,13 +203,16 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
         }
       }
 
+      let dataByteLength: number = bytes.byteLength;
       if (bytes.byteLength % this.#entryByteLength !== 0) {
-        throw new Error(
-          `Corrupted bucket file: byte length ${bytes.byteLength} is not a multiple of the entry byte length ${this.#entryByteLength}.`,
-        );
+        /* an interrupted in-place write (append) can leave a torn tail: keep the
+        complete entries and trim the tail on disk. The repair is idempotent, a
+        crash during the repair is redone on the next load */
+        dataByteLength = bytes.byteLength - (bytes.byteLength % this.#entryByteLength);
+        await truncate(this.#path.toString(), dataByteLength);
       }
 
-      this.#data = new ResizeableBuffer(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      this.#data = new ResizeableBuffer(bytes.buffer, bytes.byteOffset, dataByteLength);
     }
   }
 
