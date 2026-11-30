@@ -48,7 +48,7 @@ export class ZektaBytesTimeSeries extends TimeSeries<Uint8Array> {
   readonly #timeSeries: ZektaTimeSeries;
   readonly #filesPath: Path;
 
-  #queue: Promise<any>;
+  #queue: Promise<unknown>;
 
   private constructor({ timeSeries, filesPath }: ZektaBytesTimeSeriesOptions) {
     super();
