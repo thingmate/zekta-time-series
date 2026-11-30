@@ -2,47 +2,72 @@
   "name": "@thingmate/zekta-time-series",
   "version": "0.1.0",
   "type": "module",
-  "main": "./index.js",
-  "scripts": {
-    "fb:build": "node fabrique/actions/cli/build.cli.js",
-    "fb:format": "prettier --write --ignore-unknown --config ./.prettierrc \"src/**/*.{js,jsx,ts,tsx,html,css,scss}\"",
-    "fb:test": "vitest",
-    "fb:test:coverage": "vitest run --coverage",
-    "fb:bench": "vitest bench",
-    "fb:typedoc": "typedoc --options typedoc.json --tsconfig tsconfig.json",
-    "fb:prod": "node fabrique/actions/cli/build-and-publish.cli.js --mode prod",
-    "fb:dev": "node fabrique/actions/cli/build-and-publish.cli.js --mode dev",
-    "fb:rc": "node fabrique/actions/cli/build-and-publish.cli.js --mode rc",
-    "fb:node:dev": "node --experimental-strip-types --watch src/main.ts",
-    "fb:node:dev:inspect": "node --experimental-strip-types --watch --inspect src/main.ts"
-  },
-  "description": "Zekta time series implementation",
-  "keywords": [],
+  "description": "File-system backed time series: fixed-length values stored in time-bucketed files, with bytes, number and text specializations.",
+  "keywords": [
+    "time-series",
+    "timeseries",
+    "storage",
+    "persistence",
+    "filesystem",
+    "database",
+    "embedded",
+    "buckets",
+    "sensor-data",
+    "metrics"
+  ],
   "author": "Valentin Richard",
   "license": "MIT",
-  "access": "public",
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/thingmate/zekta-time-series.git"
   },
+  "packageManager": "yarn@4.19.0",
+  "main": "./index.js",
+  "scripts": {
+    "=== FB: BUILD ===": "",
+    "fb:build": "fabrique build",
+    "=== FB: TEST ===": "",
+    "fb:test": "vitest run",
+    "fb:test:coverage": "vitest run --coverage",
+    "fb:bench": "vitest bench",
+    "=== FB: CODE QUALITY ===": "",
+    "fb:format": "yarn fb:format:fix",
+    "fb:format:check": "prettier --check --ignore-unknown --config .prettierrc \"./**/*.{js,jsx,ts,tsx,html,css,scss,json,md}\"",
+    "fb:format:fix": "prettier --write --ignore-unknown --config .prettierrc \"./**/*.{js,jsx,ts,tsx,html,css,scss,json,md}\"",
+    "fb:check": "yarn fb:check:types && yarn fb:format:check",
+    "fb:check:types": "node node_modules/@typescript/native/bin/tsc -p tsconfig.json --noEmit",
+    "=== FB: RELEASE ===": "",
+    "fb:manual:release": "fabrique release",
+    "fb:ci:release": "fabrique ci release",
+    "=== FB: INIT ===": "",
+    "fb:setup-github-repository": "fabrique setup-github-repository"
+  },
   "devDependencies": {
-    "@types/node": "^25.0.7",
-    "@vitest/coverage-istanbul": "^4.0.17",
-    "prettier": "^3.7.4",
+    "@changesets/changelog-github": "^1.0.1",
+    "@changesets/cli": "^3.0.3",
+    "@types/node": "^26.6.11",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "@vitest/coverage-istanbul": "^5.1.2",
+    "fabrique": "2.1.3",
+    "prettier": "^3.10.1",
     "prettier-plugin-organize-imports": "^4.3.0",
-    "typedoc": "^0.28.16",
-    "typescript": "^5.9.3",
-    "vitest": "^4.0.17"
+    "typescript": "npm:typescript@~6.0.3",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.2"
   },
-  "packageManager": "yarn@4.12.0",
-  "fabrique": {
-    "version": "1.1.1",
-    "type": "lib"
-  },
+  "access": "public",
   "dependencies": {
-    "@thingmate/time-series": "^0.1.1",
+    "@thingmate/time-series": "^1.0.0",
     "@xstd/hex": "^0.1.0",
     "@xstd/path": "^1.0.0",
-    "@xstd/sha256": "^1.0.0"
+    "@xstd/sha256": "^1.0.0",
+    "zod": "^4.6.7"
+  },
+  "fabrique": {
+    "version": "2.1.3",
+    "type": "lib"
   }
 }

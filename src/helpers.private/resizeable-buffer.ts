@@ -1,3 +1,7 @@
+/**
+ * A growable byte buffer, addressable as raw bytes ("bytes") or as a
+ * DataView ("view"), whose growth keeps the existing content.
+ */
 export class ResizeableBuffer {
   #buffer: ArrayBuffer;
   #view: DataView<ArrayBuffer>;
@@ -67,11 +71,12 @@ export class ResizeableBuffer {
 
 function getOptimalBufferLength(length: number): number {
   return (
-    (1 <<
-      Math.ceil(
-        Math.log2(length) /* number of bytes to store the data */ +
-          0.5 /* adds a "half-byte" of margin */,
-      )) /* round to the upper limit */ >>>
-    0
-  );
+    2 **
+    Math.ceil(
+      Math.log2(length) /* number of bytes to store the data */ +
+        0.5 /* adds a "half-byte" of margin */,
+    )
+  ); /* round to the upper limit */
 }
+
+export { getOptimalBufferLength };

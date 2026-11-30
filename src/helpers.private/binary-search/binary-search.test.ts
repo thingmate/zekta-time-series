@@ -12,4 +12,12 @@ describe('binarySearch', () => {
     );
     expect(values).toEqual([1, 1.5, 2, 3, 4, 5]);
   });
+
+  it('should return the index of an equal element on exact match', () => {
+    const values: number[] = [1, 2, 3, 4, 5];
+    const valueToFind: number = 3;
+    expect(
+      binarySearch(values.length, (index: number): number => values[index] - valueToFind),
+    ).toBe(2);
+  });
 });

@@ -6,6 +6,12 @@ export type HandlePromiseAllSettledResultOutputValue<
     : never;
 };
 
+/**
+ * Unwraps "Promise.allSettled" results: returns the fulfilled values in
+ * order, or throws when any promise rejected — the rejection reason directly
+ * when a single promise failed, or an "AggregateError" carrying every reason
+ * otherwise.
+ */
 export function handlePromiseAllSettledResult<
   GResults extends readonly PromiseSettledResult<unknown>[],
 >(results: GResults): HandlePromiseAllSettledResultOutputValue<GResults> {
