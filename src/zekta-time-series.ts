@@ -10,7 +10,7 @@ import {
 } from '@thingmate/time-series';
 import { Path, type PathInput } from '@xstd/path';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { cleanupBuckerTempFiles } from './bucket.private/helpers.private/temp-files/temp-files.ts';
+import { cleanupBucketTempFiles } from './bucket.private/helpers.private/temp-files/temp-files.ts';
 import {
   ZektaTimeBucket,
   type ZektaTimeBucketFlushOptions,
@@ -119,7 +119,7 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
     }
 
     // 3) cleanup leftover temp files from interrupted flushes
-    await cleanupBuckerTempFiles(dirPath);
+    await cleanupBucketTempFiles(dirPath);
 
     return new ZektaTimeSeries({
       ...config,

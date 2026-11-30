@@ -12,7 +12,7 @@ const BUCKET_TEMP_FILE_NAME_SUFFIX: string = '.tmp';
  * on the directory which contains the buckets directory: it is where flushes
  * write their temp files. A missing directory is a no-op.
  */
-export async function cleanupBuckerTempFiles(directoryPath: PathInput): Promise<void> {
+export async function cleanupBucketTempFiles(directoryPath: PathInput): Promise<void> {
   const directory: Path = Path.of(directoryPath);
   await Promise.all(
     (await readdir(directory.toString(), { withFileTypes: true }))
