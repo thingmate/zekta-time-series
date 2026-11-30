@@ -258,7 +258,12 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
           this.#flushRequired = true;
         });
       } finally {
-        this.#startAutoFlushTimer();
+        /* the auto-flush timer is only armed by changes still pending: a
+        read-only operation must not schedule a useless flush, nor keep the
+        event loop alive for nothing */
+        if (this.#flushRequired) {
+          this.#startAutoFlushTimer();
+        }
         this.#startAutoUnloadTimer();
       }
     });

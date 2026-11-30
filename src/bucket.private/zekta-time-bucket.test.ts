@@ -30,6 +30,29 @@ vi.mock('node:fs/promises', async (importOriginal): Promise<typeof import('node:
 });
 
 describe('ZektaTimeBucket', () => {
+  it('should not schedule an auto-flush after a read-only operation', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const bucket: ZektaTimeBucket = new ZektaTimeBucket({
+        bucketsPath: '/tmp/zekta-read-only-bucket',
+        from: 0,
+        to: 512,
+        valueByteLength: 4,
+      });
+      const flushSpy: MockInstance = vi.spyOn(bucket, 'flush');
+
+      await bucket.select(); /* read-only: no pending change */
+
+      await vi.advanceTimersByTimeAsync(2000);
+
+      /* a read must not arm the 1s auto-flush timer: nothing is pending, and
+      the useless timer keeps the event loop alive for nothing */
+      expect(flushSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('should not crash the process when the auto-flush timer reports a flush failure', async () => {
     const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-bucket-'));
     try {
