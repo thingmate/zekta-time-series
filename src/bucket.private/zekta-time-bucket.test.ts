@@ -1,11 +1,11 @@
+import type { TimeSeriesEntry } from '@thingmate/time-series';
 import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import type { Stats } from 'node:fs';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { describe, expect, it, vi } from 'vitest';
-import type { TimeSeriesEntry } from '@thingmate/time-series';
 import { ZektaTimeBucket } from './zekta-time-bucket.ts';
 
 const execFileAsync: (
@@ -21,9 +21,8 @@ const execFileAsync: (
 /* pass-through mock of node:fs/promises, so individual tests can fault-inject
 on writeFile (e.g. simulate a crash in the middle of a flush) */
 vi.mock('node:fs/promises', async (importOriginal): Promise<typeof import('node:fs/promises')> => {
-  const actual: typeof import('node:fs/promises') = await importOriginal<
-    typeof import('node:fs/promises')
-  >();
+  const actual: typeof import('node:fs/promises') =
+    await importOriginal<typeof import('node:fs/promises')>();
   return {
     ...actual,
     writeFile: vi.fn(actual.writeFile) as typeof writeFile,
@@ -177,7 +176,12 @@ describe('ZektaTimeBucket', () => {
       expect(after.size).toBe(before.size + 12);
 
       await expect(
-        new ZektaTimeBucket({ bucketsPath: directory, from: 0, to: 100, valueByteLength: 4 }).select(),
+        new ZektaTimeBucket({
+          bucketsPath: directory,
+          from: 0,
+          to: 100,
+          valueByteLength: 4,
+        }).select(),
       ).resolves.toEqual([
         { time: 10, value: new Uint8Array([1, 0, 0, 0]) },
         { time: 20, value: new Uint8Array([2, 0, 0, 0]) },
@@ -214,7 +218,12 @@ describe('ZektaTimeBucket', () => {
       expect(after.size).toBe(36);
 
       await expect(
-        new ZektaTimeBucket({ bucketsPath: directory, from: 0, to: 100, valueByteLength: 4 }).select(),
+        new ZektaTimeBucket({
+          bucketsPath: directory,
+          from: 0,
+          to: 100,
+          valueByteLength: 4,
+        }).select(),
       ).resolves.toEqual([
         { time: 10, value: new Uint8Array([1, 0, 0, 0]) },
         { time: 20, value: new Uint8Array([2, 0, 0, 0]) },
@@ -253,7 +262,12 @@ describe('ZektaTimeBucket', () => {
       expect(after.size).toBe(24);
 
       await expect(
-        new ZektaTimeBucket({ bucketsPath: directory, from: 0, to: 100, valueByteLength: 4 }).select(),
+        new ZektaTimeBucket({
+          bucketsPath: directory,
+          from: 0,
+          to: 100,
+          valueByteLength: 4,
+        }).select(),
       ).resolves.toEqual([
         { time: 10, value: new Uint8Array([1, 0, 0, 0]) },
         { time: 20, value: new Uint8Array([2, 0, 0, 0]) },
@@ -289,7 +303,12 @@ describe('ZektaTimeBucket', () => {
       expect(after.ino).not.toBe(before.ino);
 
       await expect(
-        new ZektaTimeBucket({ bucketsPath: directory, from: 0, to: 100, valueByteLength: 4 }).select(),
+        new ZektaTimeBucket({
+          bucketsPath: directory,
+          from: 0,
+          to: 100,
+          valueByteLength: 4,
+        }).select(),
       ).resolves.toEqual([
         { time: 10, value: new Uint8Array([1, 0, 0, 0]) },
         { time: 20, value: new Uint8Array([2, 0, 0, 0]) },
@@ -329,7 +348,12 @@ describe('ZektaTimeBucket', () => {
       expect(after.size).toBe(36);
 
       await expect(
-        new ZektaTimeBucket({ bucketsPath: directory, from: 0, to: 100, valueByteLength: 4 }).select(),
+        new ZektaTimeBucket({
+          bucketsPath: directory,
+          from: 0,
+          to: 100,
+          valueByteLength: 4,
+        }).select(),
       ).resolves.toEqual([
         { time: 10, value: new Uint8Array([0, 0, 0, 0]) },
         { time: 20, value: new Uint8Array([0, 0, 0, 0]) },
@@ -497,8 +521,8 @@ describe('ZektaTimeBucket', () => {
     'should not keep the node process alive after an explicit unload flush',
     { timeout: 12000 },
     async (): Promise<void> => {
-    const bucketModuleUrl: string = new URL('./zekta-time-bucket.ts', import.meta.url).href;
-    const childCode: string = `
+      const bucketModuleUrl: string = new URL('./zekta-time-bucket.ts', import.meta.url).href;
+      const childCode: string = `
       const { ZektaTimeBucket } = await import(${JSON.stringify(bucketModuleUrl)});
       const { mkdtemp, rm } = await import('node:fs/promises');
       const { tmpdir } = await import('node:os');
@@ -521,16 +545,16 @@ describe('ZektaTimeBucket', () => {
       the auto timers must not keep the event loop alive afterwards */
     `;
 
-    const start: number = Date.now();
-    await execFileAsync(
-      process.execPath,
-      ['--experimental-strip-types', '--input-type=module', '-e', childCode],
-      { timeout: 15000 },
-    );
-    const duration: number = Date.now() - start;
+      const start: number = Date.now();
+      await execFileAsync(
+        process.execPath,
+        ['--experimental-strip-types', '--input-type=module', '-e', childCode],
+        { timeout: 15000 },
+      );
+      const duration: number = Date.now() - start;
 
-    /* without unref the child stays alive until the auto-unload timer (~5s) */
-    expect(duration).toBeLessThan(2000);
+      /* without unref the child stays alive until the auto-unload timer (~5s) */
+      expect(duration).toBeLessThan(2000);
     },
   );
 });

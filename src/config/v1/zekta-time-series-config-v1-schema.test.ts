@@ -20,11 +20,19 @@ describe('ZektaTimeSeriesConfigV1Schema', () => {
     }).toThrow();
     /* negative values */
     expect((): void => {
-      ZektaTimeSeriesConfigV1Schema.parse({ version: 1, valueByteLength: -4, bucketTimeRange: 512 });
+      ZektaTimeSeriesConfigV1Schema.parse({
+        version: 1,
+        valueByteLength: -4,
+        bucketTimeRange: 512,
+      });
     }).toThrow();
     /* non-integer value byte length: entry byte offsets would be fractional */
     expect((): void => {
-      ZektaTimeSeriesConfigV1Schema.parse({ version: 1, valueByteLength: 1.5, bucketTimeRange: 512 });
+      ZektaTimeSeriesConfigV1Schema.parse({
+        version: 1,
+        valueByteLength: 1.5,
+        bucketTimeRange: 512,
+      });
     }).toThrow();
     /* NaN */
     expect((): void => {

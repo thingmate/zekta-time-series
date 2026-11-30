@@ -31,9 +31,9 @@ describe('cleanupBucketTempFiles', () => {
         'keep',
       );
       /* the pattern requires a non-empty uuid between the prefix and the suffix */
-      await expect(readFile(join(directory, '.zekta-bucket-.tmp'), { encoding: 'utf8' })).resolves.toBe(
-        'empty-uuid',
-      );
+      await expect(
+        readFile(join(directory, '.zekta-bucket-.tmp'), { encoding: 'utf8' }),
+      ).resolves.toBe('empty-uuid');
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

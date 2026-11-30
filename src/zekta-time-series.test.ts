@@ -1,8 +1,8 @@
+import type { TimeSeriesEntry } from '@thingmate/time-series';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { TimeSeriesEntry } from '@thingmate/time-series';
 import { ZektaTimeSeries } from './zekta-time-series.ts';
 
 describe('ZektaTimeSeries', () => {
@@ -38,10 +38,12 @@ describe('ZektaTimeSeries', () => {
 
       await series.push(10, new Uint8Array([1, 0, 0, 0]));
 
-      await expect(series.push(Number.NaN, new Uint8Array([2, 0, 0, 0]))).rejects.toThrow(RangeError);
-      await expect(series.push(Number.POSITIVE_INFINITY, new Uint8Array([2, 0, 0, 0]))).rejects.toThrow(
+      await expect(series.push(Number.NaN, new Uint8Array([2, 0, 0, 0]))).rejects.toThrow(
         RangeError,
       );
+      await expect(
+        series.push(Number.POSITIVE_INFINITY, new Uint8Array([2, 0, 0, 0])),
+      ).rejects.toThrow(RangeError);
 
       await series.push(600, new Uint8Array([3, 0, 0, 0]));
 
@@ -193,7 +195,9 @@ describe('ZektaTimeSeries', () => {
       await expect(readFile(join(directory, 'keep-me.txt'), { encoding: 'utf8' })).resolves.toBe(
         'keep',
       );
-      await expect(readFile(join(directory, 'zekta.config.json'), { encoding: 'utf8' })).resolves.toBeTruthy();
+      await expect(
+        readFile(join(directory, 'zekta.config.json'), { encoding: 'utf8' }),
+      ).resolves.toBeTruthy();
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
