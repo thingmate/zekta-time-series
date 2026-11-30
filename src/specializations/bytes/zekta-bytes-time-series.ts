@@ -8,7 +8,7 @@ import { uint8ArrayToHex } from '@xstd/hex';
 import { Path, type PathInput } from '@xstd/path';
 import { sha256 } from '@xstd/sha256';
 import { mkdir, readFile, readdir, rm } from 'node:fs/promises';
-import { createBucketTempFileName } from '../../bucket.private/helpers.private/temp-files/temp-files.ts';
+import { createBucketTempFileName, cleanupBucketTempFiles } from '../../bucket.private/helpers.private/temp-files/temp-files.ts';
 import { type ZektaTimeBucketFlushOptions } from '../../bucket.private/zekta-time-bucket.ts';
 import { handlePromiseAllSettledResult } from '../../helpers.private/handle-promise-all-settled-result.ts';
 import { safeWriteFile } from '../../helpers.private/safe-write-file/safe-write-file.ts';
@@ -48,14 +48,18 @@ export class ZektaBytesTimeSeries extends TimeSeries<Uint8Array> {
     dirPath,
     ...options
   }: OpenZektaBytesTimeSeriesOptions): Promise<ZektaBytesTimeSeries> {
-    return new ZektaBytesTimeSeries({
-      timeSeries: await ZektaTimeSeries.open({
-        ...options,
-        dirPath,
-        valueByteLength: 32,
-      }),
-      filesPath: Path.of(dirPath).concat('files'),
+    const timeSeries: ZektaTimeSeries = await ZektaTimeSeries.open({
+      ...options,
+      dirPath,
+      valueByteLength: 32,
     });
+    const filesPath: Path = Path.of(dirPath).concat('files');
+
+    /* the blob stores write their temp files in the files directory: leftover
+    temp files from interrupted stores are cleaned up like the bucket ones */
+    await cleanupBucketTempFiles(filesPath);
+
+    return new ZektaBytesTimeSeries({ timeSeries, filesPath });
   }
 
   readonly #timeSeries: ZektaTimeSeries;

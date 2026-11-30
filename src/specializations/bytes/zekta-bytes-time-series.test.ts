@@ -148,6 +148,36 @@ describe('ZektaBytesTimeSeries', () => {
     }
   });
 
+  it('should clean up leftover temp files in the files directory when opening', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-bytes-time-series-'));
+    try {
+      const series: ZektaBytesTimeSeries = await ZektaBytesTimeSeries.open({
+        dirPath: directory,
+        bucketTimeRange: 512,
+        create: true,
+      });
+
+      const value: Uint8Array = new Uint8Array([1, 2, 3]);
+      await series.push(1, value);
+      await series.flush({ unload: true });
+
+      /* leftover from a process which died in the middle of a blob store */
+      await writeFile(join(directory, 'files', '.zekta-bucket-123e4567-e89b.tmp'), 'leftover');
+
+      await ZektaBytesTimeSeries.open({ dirPath: directory, bucketTimeRange: 512 });
+
+      /* the leftover temp file must be gone, the stored blob untouched */
+      await expect(
+        stat(join(directory, 'files', '.zekta-bucket-123e4567-e89b.tmp')),
+      ).rejects.toThrow();
+      await expect(
+        stat(join(directory, 'files', uint8ArrayToHex(sha256(value)))),
+      ).resolves.toBeTruthy();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it('should be a no-op when a fresh series is compacted', async () => {
     const directory: string = await mkdtemp(join(tmpdir(), 'zekta-bytes-time-series-'));
     try {
