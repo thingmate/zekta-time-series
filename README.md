@@ -2,6 +2,7 @@
 ![npm](https://img.shields.io/npm/dm/@thingmate/zekta-time-series.svg)
 ![NPM](https://img.shields.io/npm/l/@thingmate/zekta-time-series.svg)
 ![npm type definitions](https://img.shields.io/npm/types/@thingmate/zekta-time-series.svg)
+![AI generation](https://img.shields.io/badge/AI_generation-medium-yellow)
 
 <picture>
   <source height="64" media="(prefers-color-scheme: dark)" srcset="https://github.com/thingmate/website/blob/main/assets/logo/png/logo-large-dark.png?raw=true">
