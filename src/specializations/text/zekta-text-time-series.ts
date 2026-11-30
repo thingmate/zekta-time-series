@@ -45,7 +45,7 @@ export class ZektaTextTimeSeries extends TimeSeries<string> {
     return this.#timeSeries.push(time, this.#encoder.encode(value));
   }
 
-  override insert(entries: TimeSeriesEntry<string>[]): Promise<void> {
+  override insert(entries: readonly TimeSeriesEntry<string>[]): Promise<void> {
     return this.#timeSeries.insert(
       entries.map(({ time, value }: TimeSeriesEntry<string>): TimeSeriesEntry<Uint8Array> => {
         return {
