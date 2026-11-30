@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, type MockInstance } from 'vitest';
 import { ZektaTimeBucket } from './zekta-time-bucket.ts';
 
 const execFileAsync: (
@@ -513,6 +513,54 @@ describe('ZektaTimeBucket', () => {
 
       await expect(bucket.select()).resolves.toEqual(expected);
     } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('should report auto-flush failures through the console fallback', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-bucket-'));
+    const consoleErrorSpy: MockInstance = vi
+      .spyOn(console, 'error')
+      .mockImplementation((): void => {});
+    const previousReportError: unknown = (globalThis as { reportError?: unknown }).reportError;
+    delete (globalThis as { reportError?: unknown }).reportError;
+    try {
+      const bucket: ZektaTimeBucket = new ZektaTimeBucket({
+        bucketsPath: directory,
+        from: 0,
+        to: 100,
+        valueByteLength: 4,
+      });
+
+      await bucket.push(1, new Uint8Array([1, 0, 0, 0]));
+
+      /* the auto-flush timer fires ~1s after the operation: its write fails
+      and the failure reaches the console.error fallback */
+      vi.mocked(writeFile).mockImplementationOnce(async (): Promise<void> => {
+        throw new Error('simulated flush failure');
+      });
+      await new Promise<void>((resolve): void => {
+        setTimeout(resolve, 1500);
+      });
+
+      /* other buckets left over from earlier tests may also report through
+      the fallback in the same window: the simulated failure must be among
+      the reported errors */
+      const flushFailure: unknown = consoleErrorSpy.mock.calls
+        .map((call): unknown => call[0])
+        .find((error: unknown): boolean => {
+          return (error as Error)?.message === 'simulated flush failure';
+        });
+      expect(flushFailure).toBeDefined();
+
+      /* the fault is consumed: this flush succeeds and the unload releases
+      the auto timers before the directory removal */
+      await bucket.flush({ unload: true });
+    } finally {
+      consoleErrorSpy.mockRestore();
+      if (previousReportError !== undefined) {
+        (globalThis as { reportError?: unknown }).reportError = previousReportError;
+      }
       await rm(directory, { recursive: true, force: true });
     }
   });

@@ -1,8 +1,19 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cleanupBucketTempFiles } from './temp-files.ts';
+
+/* pass-through mock of node:fs/promises, so individual tests can fault-inject
+on readdir (e.g. simulate a permission error) */
+vi.mock('node:fs/promises', async (importOriginal): Promise<typeof import('node:fs/promises')> => {
+  const actual: typeof import('node:fs/promises') =
+    await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...actual,
+    readdir: vi.fn(actual.readdir) as unknown as typeof readdir,
+  };
+});
 
 describe('cleanupBucketTempFiles', () => {
   it('should be a no-op when the directory does not exist', async () => {
@@ -37,5 +48,17 @@ describe('cleanupBucketTempFiles', () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
+  });
+
+  it('should propagate errors other than a missing directory', async () => {
+    vi.mocked(readdir).mockRejectedValueOnce(
+      Object.assign(new Error('simulated permission failure'), { code: 'EACCES' }),
+    );
+
+    /* only ENOENT is a no-op: any other readdir failure is real and must
+    reach the caller */
+    await expect(cleanupBucketTempFiles(join(tmpdir(), 'zekta-temp-files-'))).rejects.toThrow(
+      'simulated permission failure',
+    );
   });
 });

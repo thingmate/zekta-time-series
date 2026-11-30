@@ -80,4 +80,28 @@ describe('ZektaBytesTimeSeries', () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  it('should delete entries through the bytes wrapper', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-bytes-time-series-'));
+    try {
+      const series: ZektaBytesTimeSeries = await ZektaBytesTimeSeries.open({
+        dirPath: directory,
+        bucketTimeRange: 512,
+        create: true,
+      });
+
+      await series.push(1, new Uint8Array([1, 2, 3]));
+      await series.push(2, new Uint8Array([4, 5, 6]));
+
+      await series.delete({ from: 2 });
+
+      /* readFile yields a Buffer (Uint8Array subclass): compare as plain bytes */
+      const entries = await series.select();
+      expect(entries.length).toBe(1);
+      expect(entries[0].time).toBe(1);
+      expect(new Uint8Array(entries[0].value)).toEqual(new Uint8Array([1, 2, 3]));
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });

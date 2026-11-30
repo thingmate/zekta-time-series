@@ -202,4 +202,95 @@ describe('ZektaTimeSeries', () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  it('should delete entries across buckets and keep the delete after a reload', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-series-'));
+    try {
+      const series: ZektaTimeSeries = await ZektaTimeSeries.open({
+        dirPath: directory,
+        valueByteLength: 4,
+        bucketTimeRange: 100,
+        create: true,
+      });
+
+      await series.push(10, new Uint8Array([1, 0, 0, 0]));
+      await series.push(110, new Uint8Array([2, 0, 0, 0]));
+      await series.push(210, new Uint8Array([3, 0, 0, 0]));
+
+      /* the range [100, 220] spans the empty bucket [100, 200[ and part of
+      [200, 300[: the empty bucket must be skipped without any error */
+      await series.delete({ from: 100, to: 220 });
+
+      await expect(series.select({ from: 0, to: 300 })).resolves.toEqual([
+        { time: 10, value: new Uint8Array([1, 0, 0, 0]) },
+      ]);
+
+      await series.flush({ unload: true });
+
+      const reloaded: ZektaTimeSeries = await ZektaTimeSeries.open({
+        dirPath: directory,
+        valueByteLength: 4,
+        bucketTimeRange: 100,
+      });
+      await expect(reloaded.select({ from: 0, to: 300 })).resolves.toEqual([
+        { time: 10, value: new Uint8Array([1, 0, 0, 0]) },
+      ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('should select entries in descending order across buckets', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-series-'));
+    try {
+      const series: ZektaTimeSeries = await ZektaTimeSeries.open({
+        dirPath: directory,
+        valueByteLength: 4,
+        bucketTimeRange: 100,
+        create: true,
+      });
+
+      await series.push(10, new Uint8Array([1, 0, 0, 0]));
+      await series.push(110, new Uint8Array([2, 0, 0, 0]));
+      await series.push(210, new Uint8Array([3, 0, 0, 0]));
+
+      await expect(series.select({ asc: false })).resolves.toEqual([
+        { time: 210, value: new Uint8Array([3, 0, 0, 0]) },
+        { time: 110, value: new Uint8Array([2, 0, 0, 0]) },
+        { time: 10, value: new Uint8Array([1, 0, 0, 0]) },
+      ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('should keep dropping as a no-op when the series is already empty', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-series-'));
+    try {
+      const series: ZektaTimeSeries = await ZektaTimeSeries.open({
+        dirPath: directory,
+        valueByteLength: 4,
+        bucketTimeRange: 512,
+        create: true,
+      });
+
+      await series.push(10, new Uint8Array([1, 0, 0, 0]));
+
+      await series.drop();
+      await series.drop(); /* already empty: must not throw */
+
+      await expect(series.select()).resolves.toEqual([]);
+
+      await series.flush({ unload: true });
+
+      const reloaded: ZektaTimeSeries = await ZektaTimeSeries.open({
+        dirPath: directory,
+        valueByteLength: 4,
+        bucketTimeRange: 512,
+      });
+      await expect(reloaded.select()).resolves.toEqual([]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });

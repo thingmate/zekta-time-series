@@ -96,4 +96,28 @@ describe('ZektaTextTimeSeries', () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  it('should flush and keep entries after a reload', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-text-time-series-'));
+    try {
+      const series: ZektaTextTimeSeries = await ZektaTextTimeSeries.open({
+        dirPath: directory,
+        bucketTimeRange: 512,
+        create: true,
+      });
+
+      await series.push(1, 'data');
+      await series.flush({ unload: true });
+
+      const reloaded: ZektaTextTimeSeries = await ZektaTextTimeSeries.open({
+        dirPath: directory,
+        bucketTimeRange: 512,
+      });
+      await expect(reloaded.select({ from: 1, to: 1 })).resolves.toEqual([
+        { time: 1, value: 'data' },
+      ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });
