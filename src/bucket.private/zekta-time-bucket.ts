@@ -26,6 +26,11 @@ export interface ZektaTimeBucketFromFilePathOptions extends Omit<
 }
 
 export interface ZektaTimeBucketFlushOptions {
+  /**
+   * When true, releases the in-memory data and stops the background timers:
+   * an explicit flush with "unload" is the signal that the bucket will not
+   * be used anymore.
+   */
   readonly unload?: boolean;
 }
 
@@ -42,10 +47,25 @@ export interface ZektaTimeBucketOptions {
   readonly valueByteLength: number;
 }
 
+/**
+ * One persisted chunk of a "ZektaTimeSeries", covering a fixed time range
+ * and holding all its entries sorted by time in a single file.
+ *
+ * Changes are applied in memory and persisted to disk automatically, or
+ * immediately through "flush()". A failed persistence never loses the
+ * in-memory data: the next flush retries. Data written by an interrupted
+ * persistence is trimmed on the next load.
+ */
 export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
   static readonly #autoFlushTime: number = 1000;
   static readonly #autoUnloadTime: number = 5000;
 
+  /**
+   * Creates the bucket corresponding to a bucket file path. Its name must be
+   * the canonical decimal form of the bucket start time, aligned on
+   * "timeRange"; otherwise the call throws (it indicates a corruption or a
+   * configuration change).
+   */
   static fromFilePath({
     filePath,
     timeRange,
@@ -311,6 +331,11 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
 
   /* OPERATIONS */
 
+  /**
+   * Adds one entry: "time" must fall within the bucket time range and
+   * "value" must be exactly "valueByteLength" long, otherwise the call
+   * rejects and the bucket is left untouched.
+   */
   override push(time: number, value: Uint8Array): Promise<void> {
     return this.#runDataOperation(async (requireFlush: RequireFlush): Promise<void> => {
       this.throwIfTimeOutOfRange(time);
@@ -337,6 +362,11 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
     });
   }
 
+  /**
+   * Adds many entries in one atomic operation: either all of them are
+   * added, or none of them are. Entries may be unsorted; entries sharing a
+   * time keep their relative order, after the existing ones.
+   */
   override insert(entries: readonly TimeSeriesEntry<Uint8Array>[]): Promise<void> {
     return this.#runDataOperation((requireFlush: RequireFlush): void => {
       if (entries.length === 0) {
@@ -445,6 +475,10 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
     });
   }
 
+  /**
+   * Returns the entries within the requested time range, sorted by time
+   * (ascending by default).
+   */
   override async select(
     options?: TimeSeriesSelectOptions,
   ): Promise<readonly TimeSeriesEntry<Uint8Array>[]> {
@@ -494,6 +528,10 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
     });
   }
 
+  /**
+   * Removes the entries within the requested time range. Without options,
+   * removes every entry.
+   */
   override async delete(options?: TimeSeriesDeleteOptions): Promise<void> {
     const { from, to } = normalizeTimeSeriesDeleteOptions(options);
 
@@ -525,6 +563,9 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
     });
   }
 
+  /**
+   * Removes every entry of the bucket. The bucket stays usable afterwards.
+   */
   override drop(): Promise<void> {
     return this.#runDataOperation((requireFlush: RequireFlush): void => {
       if (this.#data!.length === 0) {
@@ -539,6 +580,13 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
 
   /* FLUSH */
 
+  /**
+   * Persists the pending changes to disk.
+   *
+   * Without options, only the pending data is persisted. With
+   * "{ unload: true }", the bucket also releases every resource it keeps
+   * alive: call it once you are done with the bucket.
+   */
   override flush({ unload = false }: ZektaTimeBucketFlushOptions = {}): Promise<void> {
     return this.#run(async (): Promise<void> => {
       if (this.#flushRequired) {

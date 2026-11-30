@@ -12,6 +12,10 @@ import {
 
 /* OPEN */
 
+/**
+ * Options for opening (or creating) a "ZektaTextTimeSeries": the
+ * "ZektaBytesTimeSeries" options (text values are stored as UTF-8 blobs).
+ */
 export interface OpenZektaTextTimeSeriesOptions extends OpenZektaBytesTimeSeriesOptions {}
 
 interface ZektaTextTimeSeriesOptions {

@@ -1,3 +1,7 @@
+/**
+ * A growable byte buffer, addressable as raw bytes ("bytes") or as a
+ * DataView ("view"), whose growth keeps the existing content.
+ */
 export class ResizeableBuffer {
   #buffer: ArrayBuffer;
   #view: DataView<ArrayBuffer>;

@@ -43,6 +43,12 @@ export async function cleanupBucketTempFiles(directoryPath: PathInput): Promise<
   );
 }
 
+/**
+ * Returns a unique temporary file name (".zekta-bucket-&lt;uuid&gt;.tmp").
+ *
+ * Leftover temp files from interrupted writes are removed by
+ * {@link cleanupBucketTempFiles}.
+ */
 export function createBucketTempFileName(): string {
   return `${BUCKET_TEMP_FILE_NAME_PREFIX}${randomUUID()}${BUCKET_TEMP_FILE_NAME_SUFFIX}`;
 }

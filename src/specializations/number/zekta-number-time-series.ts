@@ -10,6 +10,10 @@ import { type OpenZektaTimeSeriesOptions, ZektaTimeSeries } from '../../zekta-ti
 
 /* OPEN */
 
+/**
+ * Options for opening (or creating) a "ZektaNumberTimeSeries": the series
+ * options, without "valueByteLength" (derived from "type").
+ */
 export interface OpenZektaNumberTimeSeriesOptions extends Omit<
   OpenZektaTimeSeriesOptions,
   'valueByteLength'
@@ -37,6 +41,13 @@ export type ZektaNumberTimeSeriesType =
 
 /* CLASS */
 
+/**
+ * A time series that stores numbers with the fixed byte length of the given
+ * "ZektaNumberTimeSeriesType".
+ *
+ * See the type documentation for how values are converted before being
+ * stored.
+ */
 export class ZektaNumberTimeSeries extends TimeSeries<number> {
   static async open({
     type,

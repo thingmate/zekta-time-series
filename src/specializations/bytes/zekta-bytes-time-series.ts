@@ -16,6 +16,11 @@ import { type OpenZektaTimeSeriesOptions, ZektaTimeSeries } from '../../zekta-ti
 
 /* OPEN */
 
+/**
+ * Options for opening (or creating) a "ZektaBytesTimeSeries": the series
+ * options, without "valueByteLength" (the values are content-addressed
+ * sha256 identifiers, always 32 bytes).
+ */
 export interface OpenZektaBytesTimeSeriesOptions extends Omit<
   OpenZektaTimeSeriesOptions,
   'valueByteLength'
@@ -30,6 +35,14 @@ interface ZektaBytesTimeSeriesOptions {
 
 /* CLASS */
 
+/**
+ * A time series that stores byte-array values of any length. Each value is
+ * stored once and referenced by its sha256 hash: identical values share the
+ * same storage.
+ *
+ * "delete" leaves the storage of removed values in place (it may be shared
+ * with the remaining entries); "drop" removes it entirely.
+ */
 export class ZektaBytesTimeSeries extends TimeSeries<Uint8Array> {
   static async open({
     dirPath,

@@ -24,11 +24,22 @@ import { handlePromiseAllSettledResult } from './helpers.private/handle-promise-
 
 /* OPEN */
 
+/**
+ * Options for opening (or creating) a "ZektaTimeSeries".
+ *
+ * "valueByteLength" and "bucketTimeRange" are persisted in the series
+ * configuration file: when the file already exists, omitting them reads them
+ * from it, and providing them must match the stored values or the open fails.
+ * When the file is missing and "create" is true, "valueByteLength" is
+ * required and "bucketTimeRange" defaults to 512.
+ */
 export interface OpenZektaTimeSeriesOptions
   extends
     Partial<Pick<ZektaTimeSeriesConfigV1, 'valueByteLength' | 'bucketTimeRange'>>,
     Omit<ZektaTimeSeriesConfigV1, 'version' | 'valueByteLength' | 'bucketTimeRange'> {
+  /** Directory holding the series: "zekta.config.json" and the "buckets/" sub-directory. */
   readonly dirPath: PathInput;
+  /** Creates the series when the configuration file is missing. Defaults to true. */
   readonly create?: boolean;
 }
 
@@ -41,7 +52,27 @@ interface ZektaTimeSeriesOptions {
 
 /* CLASS */
 
+/**
+ * A time series that stores fixed-length byte-array values indexed by time,
+ * persisted on the file system.
+ *
+ * Create or open a series with {@link ZektaTimeSeries.open}. Entries are
+ * always kept sorted by time, and every time range used by "select" and
+ * "delete" is inclusive on both ends.
+ *
+ * Changes are applied in memory and persisted to disk automatically
+ * (~1 second after the first pending change), or immediately through
+ * "flush()". A failed persistence never loses the in-memory data: the next
+ * flush retries.
+ */
 export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
+  /**
+   * Opens the time series stored in "dirPath", or creates a new one when it
+   * does not exist yet.
+   *
+   * Throws when the stored configuration is incompatible with the provided
+   * options, or when the stored data looks corrupted.
+   */
   static async open({
     dirPath,
     valueByteLength,
@@ -238,6 +269,11 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
 
   /* OPERATIONS */
 
+  /**
+   * Adds one entry: "time" must be a finite number and "value" must be
+   * exactly "valueByteLength" long, otherwise the call rejects and the
+   * series is left untouched.
+   */
   override push(time: number, value: Uint8Array): Promise<void> {
     return this.#run((): Promise<void> => {
       this.#throwIfTimeIsInvalid(time);
@@ -246,6 +282,11 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
     });
   }
 
+  /**
+   * Adds many entries in one atomic operation: either all of them are
+   * added, or none of them are. Entries may be unsorted and cover any time
+   * range.
+   */
   override insert(entries: readonly TimeSeriesEntry<Uint8Array>[]): Promise<void> {
     return this.#run((): Promise<void> | void => {
       if (entries.length === 0) {
@@ -269,6 +310,10 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
     });
   }
 
+  /**
+   * Returns the entries within the requested time range, sorted by time
+   * (ascending by default).
+   */
   override select(
     options?: TimeSeriesSelectOptions,
   ): Promise<readonly TimeSeriesEntry<Uint8Array>[]> {
@@ -295,6 +340,10 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
     });
   }
 
+  /**
+   * Removes the entries within the requested time range. Without options,
+   * removes every entry.
+   */
   override delete(options?: TimeSeriesDeleteOptions): Promise<void> {
     return this.#run((): Promise<void> => {
       const { from, to } = normalizeTimeSeriesDeleteOptions(options);
@@ -313,6 +362,9 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
     });
   }
 
+  /**
+   * Removes every entry of the series. The series stays usable afterwards.
+   */
   override drop(): Promise<void> {
     return this.#run(async (): Promise<void> => {
       await concurrentPromises(
@@ -325,6 +377,13 @@ export class ZektaTimeSeries extends TimeSeries<Uint8Array> {
 
   /* FLUSH */
 
+  /**
+   * Persists the pending changes to disk.
+   *
+   * Without options, only the pending data is persisted. With
+   * "{ unload: true }", the series also releases every resource it keeps
+   * alive: call it once you are done with the series.
+   */
   override flush(options?: ZektaTimeBucketFlushOptions): Promise<void> {
     return this.#run((): Promise<void> => {
       // TODO: remove from "buckets" the empty buckets ?
