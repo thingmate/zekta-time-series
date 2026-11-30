@@ -9,18 +9,10 @@ import {
   type TimeSeriesTimeRange,
 } from '@thingmate/time-series';
 import { Path, type PathInput } from '@xstd/path';
-import {
-  mkdir,
-  open,
-  readFile,
-  rename,
-  rm,
-  truncate,
-  writeFile,
-  type FileHandle,
-} from 'node:fs/promises';
+import { mkdir, open, readFile, rm, truncate, type FileHandle } from 'node:fs/promises';
 import { binarySearch } from '../helpers.private/binary-search/binary-search.ts';
 import { ResizeableBuffer } from '../helpers.private/resizeable-buffer.ts';
+import { safeWriteFile } from '../helpers.private/safe-write-file/safe-write-file.ts';
 import { createBucketTempFileName } from './helpers.private/temp-files/temp-files.ts';
 
 /* TYPES */
@@ -606,20 +598,11 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
           await mkdir(bucketsDirPath.toString(), {
             recursive: true,
           });
-
-          try {
-            await writeFile(
-              tempFilePath.toString(),
-              this.#data!.bytes.subarray(0, this.#data!.length),
-              { flush: true },
-            );
-            await rename(tempFilePath.toString(), this.#path.toString());
-          } catch (error: unknown) {
-            await rm(tempFilePath.toString(), { force: true }).catch((): void => {
-              /* best effort cleanup, the original error matters more */
-            });
-            throw error;
-          }
+          await safeWriteFile(
+            this.#path,
+            tempFilePath,
+            this.#data!.bytes.subarray(0, this.#data!.length),
+          );
 
           this.#persistedByteLength = this.#data!.length;
           this.#consistentPrefixByteLength = this.#data!.length;

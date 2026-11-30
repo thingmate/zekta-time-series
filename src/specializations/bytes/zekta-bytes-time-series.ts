@@ -7,9 +7,11 @@ import {
 import { uint8ArrayToHex } from '@xstd/hex';
 import { Path, type PathInput } from '@xstd/path';
 import { sha256 } from '@xstd/sha256';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
+import { createBucketTempFileName } from '../../bucket.private/helpers.private/temp-files/temp-files.ts';
 import { type ZektaTimeBucketFlushOptions } from '../../bucket.private/zekta-time-bucket.ts';
 import { handlePromiseAllSettledResult } from '../../helpers.private/handle-promise-all-settled-result.ts';
+import { safeWriteFile } from '../../helpers.private/safe-write-file/safe-write-file.ts';
 import { type OpenZektaTimeSeriesOptions, ZektaTimeSeries } from '../../zekta-time-series.ts';
 
 /* OPEN */
@@ -66,10 +68,13 @@ export class ZektaBytesTimeSeries extends TimeSeries<Uint8Array> {
   async #storeFile(data: Uint8Array): Promise<Uint8Array /* id */> {
     const id: Uint8Array = sha256(data);
     const path: Path = this.#filesPath.concat(uint8ArrayToHex(id));
+    /* the temp file lives in the same directory (same filesystem), the rename
+    inside "safeWriteFile" is atomic */
+    const tempFilePath: Path = this.#filesPath.concat(createBucketTempFileName());
     await mkdir(path.dirname().toString(), {
       recursive: true,
     });
-    await writeFile(path.toString(), data);
+    await safeWriteFile(path, tempFilePath, data);
     return id;
   }
 
