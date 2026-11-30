@@ -47,6 +47,12 @@ export type ZektaNumberTimeSeriesType =
  *
  * See the type documentation for how values are converted before being
  * stored.
+ *
+ * The "type" is only an open-time option: it is not persisted with the
+ * series. Re-opening with a different type of the same byte length ("u8" as
+ * "i8", "u16" as "i16", "f32" as "i32", ...) succeeds and silently
+ * reinterprets the stored bytes (a "u8" 255 reads back -1 as "i8"): always
+ * re-open with the original type.
  */
 export class ZektaNumberTimeSeries extends TimeSeries<number> {
   static async open({

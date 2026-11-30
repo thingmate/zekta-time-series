@@ -136,6 +136,10 @@ A time series of numbers, stored with the fixed byte length of the given `type`.
 > `DataView` setter semantics (`u8` … `i32` take values modulo the type range, `f16`/`f32` round
 > to the type precision, `f64` stores every JavaScript number losslessly). Passing values that
 > fit the type is the caller's responsibility.
+>
+> The `type` is not persisted with the series: re-opening with a different type of the same byte
+> length (`u8` as `i8`, `u16` as `i16`, `f32` as `i32`, …) succeeds and silently reinterprets the
+> stored values (a `u8` 255 reads back -1 as `i8`) — always re-open with the original type.
 
 ```ts
 import { ZektaNumberTimeSeries } from '@thingmate/zekta-time-series';
