@@ -7,7 +7,7 @@ import {
 import { uint8ArrayToHex } from '@xstd/hex';
 import { Path, type PathInput } from '@xstd/path';
 import { sha256 } from '@xstd/sha256';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import { createBucketTempFileName } from '../../bucket.private/helpers.private/temp-files/temp-files.ts';
 import { type ZektaTimeBucketFlushOptions } from '../../bucket.private/zekta-time-bucket.ts';
 import { handlePromiseAllSettledResult } from '../../helpers.private/handle-promise-all-settled-result.ts';
@@ -132,8 +132,16 @@ export class ZektaBytesTimeSeries extends TimeSeries<Uint8Array> {
   }
 
   override drop(): Promise<void> {
-    return this.#run((): Promise<void> => {
-      return this.#timeSeries.drop();
+    return this.#run(async (): Promise<void> => {
+      /* the files directory is removed only once no id remains on disk:
+      removing it earlier would leave the persisted buckets referencing
+      missing blobs if a crash happens in between */
+      await this.#timeSeries.drop();
+      await this.#timeSeries.flush();
+      await rm(this.#filesPath.toString(), {
+        recursive: true,
+        force: true,
+      });
     });
   }
 

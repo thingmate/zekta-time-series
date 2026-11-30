@@ -56,4 +56,28 @@ describe('ZektaBytesTimeSeries', () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  it('should remove the stored files when dropping the series', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-bytes-time-series-'));
+    try {
+      const series: ZektaBytesTimeSeries = await ZektaBytesTimeSeries.open({
+        dirPath: directory,
+        bucketTimeRange: 512,
+        create: true,
+      });
+
+      await series.push(1, new Uint8Array([1, 2, 3, 4]));
+      await series.flush();
+      await expect(stat(join(directory, 'files'))).resolves.toBeTruthy();
+
+      await series.drop();
+
+      /* after a drop no id remains anywhere on disk: the whole files directory
+      is unreachable data and must be gone */
+      await expect(stat(join(directory, 'files'))).rejects.toThrow();
+      await expect(series.select()).resolves.toEqual([]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });
