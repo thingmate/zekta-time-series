@@ -9,7 +9,16 @@ import {
   type TimeSeriesTimeRange,
 } from '@thingmate/time-series';
 import { Path, type PathInput } from '@xstd/path';
-import { mkdir, readFile, rename, rm, truncate, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  open,
+  readFile,
+  rename,
+  rm,
+  truncate,
+  writeFile,
+  type FileHandle,
+} from 'node:fs/promises';
 import { binarySearch } from '../helpers.private/binary-search/binary-search.ts';
 import { ResizeableBuffer } from '../helpers.private/resizeable-buffer.ts';
 import { createBucketTempFileName } from './helpers.private/temp-files/temp-files.ts';
@@ -42,11 +51,6 @@ export interface ZektaTimeBucketOptions {
 }
 
 export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
-  /*
-  TODO: optimizations:
-  - if only push at the end => append to file instead of writing it all
-  - if only delete at the end => trunc file instead of writing it all
-   */
   static readonly #autoFlushTime: number = 1000;
   static readonly #autoUnloadTime: number = 5000;
 
@@ -100,6 +104,10 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
 
   #flushRequired: boolean;
 
+  #persistedByteLength: number; // what the file on disk currently contains
+
+  #consistentPrefixByteLength: number; // memory prefix byte-identical to the file prefix
+
   #autoFlushTimer: ReturnType<typeof setTimeout> | undefined;
   #autoUnloadTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -117,6 +125,9 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
     this.#queue = Promise.resolve();
 
     this.#flushRequired = false;
+
+    this.#persistedByteLength = 0;
+    this.#consistentPrefixByteLength = 0;
   }
 
   get from(): number {
@@ -197,6 +208,8 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
       } catch (error: unknown) {
         if ((error as any).code === 'ENOENT') {
           this.#data = new ResizeableBuffer();
+          this.#persistedByteLength = 0;
+          this.#consistentPrefixByteLength = 0;
           return;
         } else {
           throw error;
@@ -213,6 +226,8 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
       }
 
       this.#data = new ResizeableBuffer(bytes.buffer, bytes.byteOffset, dataByteLength);
+      this.#persistedByteLength = dataByteLength;
+      this.#consistentPrefixByteLength = dataByteLength;
     }
   }
 
@@ -310,6 +325,12 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
       this.#throwIfValueLengthIsInvalid(value);
 
       const insertByteOffset: number = this.#getInsertionByteOffset(time);
+      /* bytes before the insertion point keep their content: the consistent
+      prefix cannot extend beyond it */
+      this.#consistentPrefixByteLength = Math.min(
+        this.#consistentPrefixByteLength,
+        insertByteOffset,
+      );
 
       this.#data!.resize(this.#data!.length + this.#entryByteLength); // [f64, f64]
       this.#data!.bytes.copyWithin(
@@ -395,6 +416,12 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
           oldCursor = low;
           insertByteOffsets[i] = low * this.#entryByteLength;
         }
+
+        /* the earliest displaced byte: everything before it is untouched */
+        this.#consistentPrefixByteLength = Math.min(
+          this.#consistentPrefixByteLength,
+          insertByteOffsets[0],
+        );
       }
 
       this.#data!.resize(oldByteLength + insertedByteLength);
@@ -493,6 +520,12 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
         return;
       }
 
+      /* bytes before the deleted range keep their content */
+      this.#consistentPrefixByteLength = Math.min(
+        this.#consistentPrefixByteLength,
+        fromEntryByteOffset,
+      );
+
       this.#data!.bytes.copyWithin(fromEntryByteOffset, toEntryByteOffset, this.#data!.length);
       this.#data!.resize(this.#data!.length - (toEntryByteOffset - fromEntryByteOffset));
 
@@ -507,6 +540,7 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
       }
 
       this.#data!.resize(0);
+      this.#consistentPrefixByteLength = 0;
       requireFlush();
     });
   }
@@ -523,7 +557,46 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
           await rm(this.#path.toString(), {
             force: true,
           });
+          this.#persistedByteLength = 0;
+          this.#consistentPrefixByteLength = 0;
+        } else if (
+          this.#persistedByteLength > 0 &&
+          this.#consistentPrefixByteLength === this.#persistedByteLength &&
+          this.#data!.length > this.#persistedByteLength
+        ) {
+          /* the file ends exactly where the identical prefix does: only the
+          tail is new, append it in place. An interruption leaves a torn tail,
+          repaired (trimmed) on the next load */
+          const fileHandle: FileHandle = await open(this.#path.toString(), 'r+');
+          try {
+            await fileHandle.write(
+              this.#data!.bytes.subarray(this.#persistedByteLength, this.#data!.length),
+              0,
+              this.#data!.length - this.#persistedByteLength,
+              this.#persistedByteLength,
+            );
+            await fileHandle.sync();
+          } finally {
+            await fileHandle.close();
+          }
+          this.#persistedByteLength = this.#data!.length;
+          this.#consistentPrefixByteLength = this.#data!.length;
+        } else if (
+          this.#consistentPrefixByteLength === this.#data!.length &&
+          this.#persistedByteLength > this.#data!.length
+        ) {
+          /* the memory is a strict prefix of the file: shrink the file in place */
+          const fileHandle: FileHandle = await open(this.#path.toString(), 'r+');
+          try {
+            await fileHandle.truncate(this.#data!.length);
+            await fileHandle.sync();
+          } finally {
+            await fileHandle.close();
+          }
+          this.#persistedByteLength = this.#data!.length;
         } else {
+          /* creation (persisted length of 0), a mid-file change or a mix of
+          both: rewrite the whole content aside, then make it visible atomically */
           const bucketsDirPath: Path = this.#path.dirname();
           /* the temp file lives in the parent directory: a leftover temp inside
           the buckets directory would break "ZektaTimeSeries.open" (it parses every
@@ -535,7 +608,6 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
           });
 
           try {
-            /* write the new content aside, then make it visible atomically */
             await writeFile(
               tempFilePath.toString(),
               this.#data!.bytes.subarray(0, this.#data!.length),
@@ -548,6 +620,9 @@ export class ZektaTimeBucket extends TimeSeries<Uint8Array> {
             });
             throw error;
           }
+
+          this.#persistedByteLength = this.#data!.length;
+          this.#consistentPrefixByteLength = this.#data!.length;
         }
 
         this.#flushRequired = false;

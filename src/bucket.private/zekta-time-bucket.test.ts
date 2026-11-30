@@ -150,6 +150,196 @@ describe('ZektaTimeBucket', () => {
     }
   });
 
+  it('should append in place to the bucket file when pushing at the end', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-bucket-'));
+    try {
+      const bucketFilePath: string = join(directory, '0.bucket');
+      const bucket: ZektaTimeBucket = new ZektaTimeBucket({
+        bucketsPath: directory,
+        from: 0,
+        to: 100,
+        valueByteLength: 4,
+      });
+
+      await bucket.insert([
+        { time: 10, value: new Uint8Array([1, 0, 0, 0]) },
+        { time: 20, value: new Uint8Array([2, 0, 0, 0]) },
+      ]);
+      await bucket.flush();
+      const before: Stats = await stat(bucketFilePath);
+
+      await bucket.push(30, new Uint8Array([3, 0, 0, 0]));
+      await bucket.flush();
+      const after: Stats = await stat(bucketFilePath);
+
+      /* the tail push must be an in-place append: same file identity, one more entry */
+      expect(after.ino).toBe(before.ino);
+      expect(after.size).toBe(before.size + 12);
+
+      await expect(
+        new ZektaTimeBucket({ bucketsPath: directory, from: 0, to: 100, valueByteLength: 4 }).select(),
+      ).resolves.toEqual([
+        { time: 10, value: new Uint8Array([1, 0, 0, 0]) },
+        { time: 20, value: new Uint8Array([2, 0, 0, 0]) },
+        { time: 30, value: new Uint8Array([3, 0, 0, 0]) },
+      ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('should append in place when an insert batch lands entirely after the existing entries', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-bucket-'));
+    try {
+      const bucketFilePath: string = join(directory, '0.bucket');
+      const bucket: ZektaTimeBucket = new ZektaTimeBucket({
+        bucketsPath: directory,
+        from: 0,
+        to: 100,
+        valueByteLength: 4,
+      });
+
+      await bucket.insert([{ time: 10, value: new Uint8Array([1, 0, 0, 0]) }]);
+      await bucket.flush();
+      const before: Stats = await stat(bucketFilePath);
+
+      await bucket.insert([
+        { time: 20, value: new Uint8Array([2, 0, 0, 0]) },
+        { time: 30, value: new Uint8Array([3, 0, 0, 0]) },
+      ]);
+      await bucket.flush();
+      const after: Stats = await stat(bucketFilePath);
+
+      expect(after.ino).toBe(before.ino);
+      expect(after.size).toBe(36);
+
+      await expect(
+        new ZektaTimeBucket({ bucketsPath: directory, from: 0, to: 100, valueByteLength: 4 }).select(),
+      ).resolves.toEqual([
+        { time: 10, value: new Uint8Array([1, 0, 0, 0]) },
+        { time: 20, value: new Uint8Array([2, 0, 0, 0]) },
+        { time: 30, value: new Uint8Array([3, 0, 0, 0]) },
+      ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('should truncate the bucket file in place when deleting entries at the end', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-bucket-'));
+    try {
+      const bucketFilePath: string = join(directory, '0.bucket');
+      const bucket: ZektaTimeBucket = new ZektaTimeBucket({
+        bucketsPath: directory,
+        from: 0,
+        to: 100,
+        valueByteLength: 4,
+      });
+
+      await bucket.insert([
+        { time: 10, value: new Uint8Array([1, 0, 0, 0]) },
+        { time: 20, value: new Uint8Array([2, 0, 0, 0]) },
+        { time: 30, value: new Uint8Array([3, 0, 0, 0]) },
+      ]);
+      await bucket.flush();
+      const before: Stats = await stat(bucketFilePath);
+
+      await bucket.delete({ from: 30 });
+      await bucket.flush();
+      const after: Stats = await stat(bucketFilePath);
+
+      /* deleting the tail must be an in-place truncate: same file identity, fewer bytes */
+      expect(after.ino).toBe(before.ino);
+      expect(after.size).toBe(24);
+
+      await expect(
+        new ZektaTimeBucket({ bucketsPath: directory, from: 0, to: 100, valueByteLength: 4 }).select(),
+      ).resolves.toEqual([
+        { time: 10, value: new Uint8Array([1, 0, 0, 0]) },
+        { time: 20, value: new Uint8Array([2, 0, 0, 0]) },
+      ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('should rewrite the bucket file when inserting in the middle', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-bucket-'));
+    try {
+      const bucketFilePath: string = join(directory, '0.bucket');
+      const bucket: ZektaTimeBucket = new ZektaTimeBucket({
+        bucketsPath: directory,
+        from: 0,
+        to: 100,
+        valueByteLength: 4,
+      });
+
+      await bucket.insert([
+        { time: 10, value: new Uint8Array([1, 0, 0, 0]) },
+        { time: 30, value: new Uint8Array([3, 0, 0, 0]) },
+      ]);
+      await bucket.flush();
+      const before: Stats = await stat(bucketFilePath);
+
+      await bucket.insert([{ time: 20, value: new Uint8Array([2, 0, 0, 0]) }]);
+      await bucket.flush();
+      const after: Stats = await stat(bucketFilePath);
+
+      /* a mid-insert cannot be done in place: the atomic rewrite replaces the file */
+      expect(after.ino).not.toBe(before.ino);
+
+      await expect(
+        new ZektaTimeBucket({ bucketsPath: directory, from: 0, to: 100, valueByteLength: 4 }).select(),
+      ).resolves.toEqual([
+        { time: 10, value: new Uint8Array([1, 0, 0, 0]) },
+        { time: 20, value: new Uint8Array([2, 0, 0, 0]) },
+        { time: 30, value: new Uint8Array([3, 0, 0, 0]) },
+      ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('should append in place after repairing a torn tail', async () => {
+    const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-bucket-'));
+    try {
+      const bucketFilePath: string = join(directory, '0.bucket');
+
+      /* 2 complete entries + a 3-byte torn tail, as left by an interrupted append */
+      const tornBytes: Uint8Array = new Uint8Array(27);
+      const view: DataView = new DataView(tornBytes.buffer);
+      view.setFloat64(0, 10, true);
+      view.setFloat64(12, 20, true);
+      await writeFile(bucketFilePath, tornBytes);
+      const raw: Stats = await stat(bucketFilePath);
+
+      const bucket: ZektaTimeBucket = new ZektaTimeBucket({
+        bucketsPath: directory,
+        from: 0,
+        to: 100,
+        valueByteLength: 4,
+      });
+
+      await bucket.push(30, new Uint8Array([3, 0, 0, 0]));
+      await bucket.flush();
+      const after: Stats = await stat(bucketFilePath);
+
+      /* the repair and the following append must both happen in place */
+      expect(after.ino).toBe(raw.ino);
+      expect(after.size).toBe(36);
+
+      await expect(
+        new ZektaTimeBucket({ bucketsPath: directory, from: 0, to: 100, valueByteLength: 4 }).select(),
+      ).resolves.toEqual([
+        { time: 10, value: new Uint8Array([0, 0, 0, 0]) },
+        { time: 20, value: new Uint8Array([0, 0, 0, 0]) },
+        { time: 30, value: new Uint8Array([3, 0, 0, 0]) },
+      ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it('should leave the previous bucket file intact when a flush is interrupted mid-write', async () => {
     const directory: string = await mkdtemp(join(tmpdir(), 'zekta-time-bucket-'));
     try {
@@ -170,7 +360,7 @@ describe('ZektaTimeBucket', () => {
       await bucket.flush();
       const persistedBytes: Uint8Array = new Uint8Array(await readFile(bucketFilePath));
 
-      await bucket.push(30, new Uint8Array([3, 0, 0, 0]));
+      await bucket.insert([{ time: 15, value: new Uint8Array([4, 0, 0, 0]) }]);
 
       /* fault injection: the write is interrupted after half the new content */
       vi.mocked(writeFile).mockImplementationOnce(async (file, data, options): Promise<void> => {
